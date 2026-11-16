@@ -18,6 +18,7 @@ import { fitInlineImages } from '../services/inlineImageFit.js';
 import { needsCidRefetch, needsImageRefetch, settleCids, settledEarlier, withoutCidMarker } from '../utils/cidRefs.js';
 import { sanitizeDbText, storeFetchedBody } from '../services/messageBodyStore.js';
 import { snippetFromBody, decodeMimeWords, parseRawHeaders, parseMailboxList, buildHeadersFromMessage } from '../services/messageParser.js';
+import { planArchiveDestinations } from '../services/archiveDestination.js';
 import { draftMessageSql, trashMessageSql, resolveTrashFolder, resolveAllTrashPaths, resolveAllDraftsPaths, resolveArchiveFolder, isAllMailFolder, insertFolderRow, resolveSpamFolder, resolveAllSpamPaths, getDeleteStrategy, adjustFolderCounts, fanOutReadToSiblings, fanOutStarToSiblings, fanOutBulkReadToSiblings, readCopyTargets, pushSeen } from '../utils/mailUtils.js';
 import { pluginRegistry } from '../plugins/registry.js';
 import { listMessages, LIST_SORTS, LIST_SORT_DIRS, NOT_PLACEHOLDER_SQL } from '../services/messageService.js';
@@ -2105,18 +2106,25 @@ router.post('/messages/bulk-archive', async (req, res) => {
       const accountResult = await query('SELECT * FROM email_accounts WHERE id = $1', [accountId]);
       const account = accountResult.rows[0];
       accountsById[accountId] = account;
-      const byFolder = {};
-      for (const msg of msgs) {
-        (byFolder[msg.folder] = byFolder[msg.folder] || []).push(msg);
-      }
-      for (const [srcFolder, folderMsgs] of Object.entries(byFolder)) {
-        const uidToMsg = new Map(folderMsgs.map(m => [String(m.uid), m]));
-        const { uidMap, succeeded, failed } = await imapManager.bulkMoveMessages(account, folderMsgs.map(m => m.uid), srcFolder, archiveFolder);
-        for (const uid of succeeded) {
-          const msg = uidToMsg.get(String(uid));
-          archivedIds.push({ id: msg.id, accountId, folder: archiveFolder, newUid: uidMap.get(Number(uid)) || null });
+      // With a yearly or monthly archive structure each message has its own destination. One
+      // whose subfolder could not be created is left where it is (planArchiveDestinations logs it).
+      const { groups } = await planArchiveDestinations(imapManager, account, archiveFolder, msgs, {
+        allMail: allMailDestFolders.has(archiveFolder),
+      });
+      for (const [destination, destMsgs] of groups) {
+        const byFolder = {};
+        for (const msg of destMsgs) {
+          (byFolder[msg.folder] = byFolder[msg.folder] || []).push(msg);
         }
-        for (const uid of failed) console.error(`bulk-archive IMAP uid ${uid}: IMAP move failed`);
+        for (const [srcFolder, folderMsgs] of Object.entries(byFolder)) {
+          const uidToMsg = new Map(folderMsgs.map(m => [String(m.uid), m]));
+          const { uidMap, succeeded, failed } = await imapManager.bulkMoveMessages(account, folderMsgs.map(m => m.uid), srcFolder, destination);
+          for (const uid of succeeded) {
+            const msg = uidToMsg.get(String(uid));
+            archivedIds.push({ id: msg.id, accountId, folder: destination, newUid: uidMap.get(Number(uid)) || null });
+          }
+          for (const uid of failed) console.error(`bulk-archive IMAP uid ${uid}: IMAP move failed`);
+        }
       }
     }
 
