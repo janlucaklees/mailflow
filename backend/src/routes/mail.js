@@ -18,7 +18,7 @@ import { fitInlineImages } from '../services/inlineImageFit.js';
 import { needsCidRefetch, needsImageRefetch, settleCids, settledEarlier, withoutCidMarker } from '../utils/cidRefs.js';
 import { sanitizeDbText, storeFetchedBody } from '../services/messageBodyStore.js';
 import { snippetFromBody, decodeMimeWords, parseRawHeaders, parseMailboxList, buildHeadersFromMessage } from '../services/messageParser.js';
-import { draftMessageSql, trashMessageSql, resolveTrashFolder, resolveAllTrashPaths, resolveAllDraftsPaths, resolveArchiveFolder, isAllMailFolder, resolveSpamFolder, resolveAllSpamPaths, getDeleteStrategy, adjustFolderCounts, fanOutReadToSiblings, fanOutStarToSiblings, fanOutBulkReadToSiblings, readCopyTargets, pushSeen } from '../utils/mailUtils.js';
+import { draftMessageSql, trashMessageSql, resolveTrashFolder, resolveAllTrashPaths, resolveAllDraftsPaths, resolveArchiveFolder, isAllMailFolder, insertFolderRow, resolveSpamFolder, resolveAllSpamPaths, getDeleteStrategy, adjustFolderCounts, fanOutReadToSiblings, fanOutStarToSiblings, fanOutBulkReadToSiblings, readCopyTargets, pushSeen } from '../utils/mailUtils.js';
 import { pluginRegistry } from '../plugins/registry.js';
 import { listMessages, LIST_SORTS, LIST_SORT_DIRS, NOT_PLACEHOLDER_SQL } from '../services/messageService.js';
 import { recordSyncSignal } from '../services/diagnosticsRing.js';
@@ -1279,19 +1279,7 @@ router.post('/folders', async (req, res) => {
 
   try {
     const { path } = await imapManager.ensureFolder(account, requested, { resolvePath: true });
-    // Store the account's delimiter too — rows inserted without one (NULL)
-    // poison later delimiter lookups for subfolder creation and rename.
-    const delimResult = await query(
-      `SELECT delimiter FROM folders
-       WHERE account_id = $1 AND delimiter IS NOT NULL AND delimiter <> ''
-       LIMIT 1`,
-      [accountId]
-    );
-    await query(
-      `INSERT INTO folders (account_id, path, name, delimiter) VALUES ($1, $2, $3, $4)
-       ON CONFLICT (account_id, path) DO NOTHING`,
-      [accountId, path, name.trim(), delimResult.rows[0]?.delimiter || null]
-    );
+    await insertFolderRow(accountId, path, name.trim());
     res.json({ ok: true, path });
   } catch (err) {
     console.error('Create folder error:', err);

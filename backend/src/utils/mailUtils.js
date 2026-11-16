@@ -132,6 +132,23 @@ export async function resolveArchiveFolder(accountId, folderMappings) {
   return result.rows[0]?.path || null;
 }
 
+// Record a folder MailFlow just created on the server, so it is listed before the next folder
+// sync. Store the account's delimiter too: rows inserted without one (NULL) poison later
+// delimiter lookups for subfolder creation and rename.
+export async function insertFolderRow(accountId, path, name) {
+  const delimResult = await query(
+    `SELECT delimiter FROM folders
+     WHERE account_id = $1 AND delimiter IS NOT NULL AND delimiter <> ''
+     LIMIT 1`,
+    [accountId]
+  );
+  await query(
+    `INSERT INTO folders (account_id, path, name, delimiter) VALUES ($1, $2, $3, $4)
+     ON CONFLICT (account_id, path) DO NOTHING`,
+    [accountId, path, name, delimResult.rows[0]?.delimiter || null]
+  );
+}
+
 // True when `path` is this account's Gmail-style "All Mail" folder (special_use = '\All').
 // All Mail is excluded from sync/backfill (imapManager.js skipFolderPatterns) and from
 // the relocate guard, so no sync loop ever maintains a messages row filed under it.
