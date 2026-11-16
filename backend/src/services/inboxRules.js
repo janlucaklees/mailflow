@@ -1,6 +1,7 @@
 import { notifyMessageRowsDeleted } from './messageRowsDeleted.js';
 import { query } from './db.js';
 import { rememberDroppedRows } from './movedRowCarry.js';
+import { planArchiveDestinations } from './archiveDestination.js';
 import { resolveArchiveFolder, isAllMailFolder, resolveTrashFolder, resolveAllTrashPaths, getDeleteStrategy, adjustFolderCounts } from '../utils/mailUtils.js';
 
 async function getRulesForAccount(userId, accountId) {
@@ -583,9 +584,16 @@ async function applyAction(action, msg, account, imapManager, ruleId, resolverCa
       const srcFolder = msg.folder;
       const srcUid = msg.uid;
       if (srcUid == null) return false;
+      // The account's archive structure can put this message in a yearly or monthly subfolder.
+      // One that cannot be created fails the action like a failed move, leaving the message put.
+      const { groups } = await planArchiveDestinations(imapManager, account, archiveFolder, [msg], {
+        allMail: resolverCache.archiveIsAllMail,
+      });
+      const [destination] = groups.keys();
+      if (!destination) throw new Error(`no archive folder could be created for message ${msg.id}`);
       imapManager._guardMoveUid(account.id, srcFolder, srcUid);
       try {
-        const archiveResult = await imapManager.bulkMoveMessages(account, [srcUid], srcFolder, archiveFolder);
+        const archiveResult = await imapManager.bulkMoveMessages(account, [srcUid], srcFolder, destination);
         if (archiveResult.failed?.length) throw new Error(`IMAP archive failed for uid ${srcUid}`);
         const newArchiveUid = archiveResult.uidMap?.get(Number(srcUid));
         const wasUnread = !(msg.isRead ?? msg.is_read);
@@ -596,15 +604,15 @@ async function applyAction(action, msg, account, imapManager, ruleId, resolverCa
           const deletedRows = await query('DELETE FROM messages WHERE id = $1 RETURNING account_id, folder, thread_key', [msg.id]);
           removedRows = deletedRows.rows;
         } else if (newArchiveUid) {
-          await query('UPDATE messages SET folder = $1, uid = $2 WHERE id = $3', [archiveFolder, newArchiveUid, msg.id]);
+          await query('UPDATE messages SET folder = $1, uid = $2 WHERE id = $3', [destination, newArchiveUid, msg.id]);
         } else {
           await adjustFolderCounts(account.id, srcFolder, -1, wasUnread ? -1 : 0);
-          await dropMovedRow(imapManager, account, msg, archiveFolder);
+          await dropMovedRow(imapManager, account, msg, destination);
         }
         if (resolverCache.archiveIsAllMail || newArchiveUid) await adjustFolderCounts(account.id, srcFolder, -1, wasUnread ? -1 : 0);
         if (removedRows) notifyMessageRowsDeleted(account, removedRows);
-        if (!resolverCache.archiveIsAllMail && newArchiveUid) adjustFolderCounts(account.id, archiveFolder, 1, wasUnread ? 1 : 0);
-        msg.folder = archiveFolder;
+        if (!resolverCache.archiveIsAllMail && newArchiveUid) adjustFolderCounts(account.id, destination, 1, wasUnread ? 1 : 0);
+        msg.folder = destination;
         msg.uid = newArchiveUid || null;
       } finally {
         imapManager._unguardMoveUid(account.id, srcFolder, srcUid);

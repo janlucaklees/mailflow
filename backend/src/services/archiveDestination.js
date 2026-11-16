@@ -55,10 +55,15 @@ async function ensureSubfolder(imapManager, account, archiveFolder, subpath, kno
 // Where each message of one account goes when it is archived into `archiveFolder`:
 // { groups: Map<destination path, messages>, failed: messages }. A message whose subfolder
 // could not be created is in `failed` and must stay where it is: filing it anywhere else would
-// put it somewhere the user did not ask for. Gmail's All Mail has no subfolders.
+// put it somewhere the user did not ask for. Gmail's All Mail has no subfolders. The setting is
+// read from the database: the engine's account objects live as long as the connection does, so a
+// change made in the settings would otherwise reach inbox rules only after a reconnect.
 export async function planArchiveDestinations(imapManager, account, archiveFolder, messages, { allMail = false } = {}) {
-  const granularity = account.archive_granularity;
-  if (allMail || (granularity !== 'year' && granularity !== 'month')) {
+  if (allMail) return { groups: new Map([[archiveFolder, messages]]), failed: [] };
+  const granularity = (await query(
+    'SELECT archive_granularity FROM email_accounts WHERE id = $1', [account.id]
+  )).rows[0]?.archive_granularity;
+  if (granularity !== 'year' && granularity !== 'month') {
     return { groups: new Map([[archiveFolder, messages]]), failed: [] };
   }
 

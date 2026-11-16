@@ -6,7 +6,9 @@ import { query } from './db.js';
 import { archiveSubpath, planArchiveDestinations } from './archiveDestination.js';
 
 const ACCOUNT_ID = 'acct-1';
-const account = granularity => ({ id: ACCOUNT_ID, user_id: 'user-1', archive_granularity: granularity });
+let granularity;
+// The account object carries no setting on purpose: the planner must read it from the database.
+const account = value => { granularity = value; return { id: ACCOUNT_ID, user_id: 'user-1' }; };
 const local = (y, m, d) => new Date(y, m - 1, d, 12);
 
 // A fake folders table plus an engine whose ensureFolder joins with the server's delimiter.
@@ -14,6 +16,7 @@ function setup({ delimiter = '/', rows = ['Archive'], failOn = null } = {}) {
   const folders = new Set(rows);
   const dates = new Map();
   query.mockImplementation(async (sql, params) => {
+    if (/SELECT archive_granularity FROM email_accounts/.test(sql)) return { rows: [{ archive_granularity: granularity }] };
     if (/SELECT id, date FROM messages/.test(sql)) {
       return { rows: params[0].map(id => ({ id, date: dates.get(id) ?? null })) };
     }

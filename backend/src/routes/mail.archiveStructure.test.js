@@ -55,8 +55,9 @@ describe('bulk-archive into an archive structure', () => {
     folders = new Set(['INBOX', 'Archive']);
     query.mockImplementation(async (sql, params) => {
       if (/SELECT \* FROM email_accounts/.test(sql)) {
-        return { rows: [{ id: ACCOUNT_ID, user_id: 'user-1', archive_granularity: granularity }] };
+        return { rows: [{ id: ACCOUNT_ID, user_id: 'user-1' }] };
       }
+      if (/SELECT archive_granularity FROM email_accounts/.test(sql)) return { rows: [{ archive_granularity: granularity }] };
       if (/SELECT delimiter FROM folders/.test(sql)) return { rows: [{ delimiter: '/' }] };
       if (/SELECT path FROM folders WHERE account_id = \$1 AND path = \$2/.test(sql)) {
         return { rows: folders.has(params[1]) ? [{ path: params[1] }] : [] };

@@ -1,6 +1,7 @@
 import { notifyMessageRowsDeleted } from './messageRowsDeleted.js';
 import { query } from './db.js';
 import { rememberDroppedRows } from './movedRowCarry.js';
+import { planArchiveDestinations } from './archiveDestination.js';
 import { resolveArchiveFolder, isAllMailFolder, adjustFolderCounts } from '../utils/mailUtils.js';
 
 // Archive a single INBOX copy of a message: the one guarded per-copy archive move, shared
@@ -44,30 +45,35 @@ export async function archiveInboxCopy(imapManager, account, inboxCopy, fromFold
   if (!archiveFolder) return { archived: false, noArchiveFolder: true };
 
   const allMail = await isAllMailFolder(accountId, archiveFolder);
+  // The account's archive structure can name a yearly or monthly subfolder. One that cannot be
+  // created is a failed move: it throws, and the copy stays where it is.
+  const { groups } = await planArchiveDestinations(imapManager, account, archiveFolder, [inboxCopy], { allMail });
+  const [destination] = groups.keys();
+  if (!destination) throw new Error(`Archive: no archive folder could be created for message ${inboxCopy.id}`);
   imapManager._guardMoveUid(accountId, fromFolder, inboxCopy.uid);
   try {
-    const newUid = await imapManager.moveMessage(account, inboxCopy.uid, fromFolder, archiveFolder);
+    const newUid = await imapManager.moveMessage(account, inboxCopy.uid, fromFolder, destination);
     let applied;
     let write;
     if (allMail) {
       write = await query('DELETE FROM messages WHERE id = $1 AND folder = $2 RETURNING is_read, account_id, folder, thread_key', [inboxCopy.id, fromFolder]);
       applied = write.rowCount > 0;
     } else if (newUid != null) {
-      write = await query('UPDATE messages SET folder = $1, uid = $2 WHERE id = $3 AND folder = $4 RETURNING is_read', [archiveFolder, newUid, inboxCopy.id, fromFolder]);
+      write = await query('UPDATE messages SET folder = $1, uid = $2 WHERE id = $3 AND folder = $4 RETURNING is_read', [destination, newUid, inboxCopy.id, fromFolder]);
       applied = write.rowCount > 0;
     } else {
       write = await query('DELETE FROM messages WHERE id = $1 AND folder = $2 RETURNING *', [inboxCopy.id, fromFolder]);
       applied = write.rowCount > 0;
-      rememberDroppedRows(archiveFolder, write.rows);
+      rememberDroppedRows(destination, write.rows);
     }
     const uidKnown = allMail || newUid != null;
     if (applied) {
       const unread = write.rows?.[0]?.is_read === false ? 1 : 0;
       await adjustFolderCounts(accountId, fromFolder, -1, unread ? -1 : 0);
-      if (!allMail && uidKnown) await adjustFolderCounts(accountId, archiveFolder, 1, unread);
+      if (!allMail && uidKnown) await adjustFolderCounts(accountId, destination, 1, unread);
       if (!uidKnown) {
-        imapManager.syncFolderOnDemand(account, archiveFolder)
-          .catch(err => console.warn(`Archive: sync of ${archiveFolder} after a move without UIDPLUS failed: ${err.message}`));
+        imapManager.syncFolderOnDemand(account, destination)
+          .catch(err => console.warn(`Archive: sync of ${destination} after a move without UIDPLUS failed: ${err.message}`));
       }
     }
     if (allMail || newUid == null) notifyMessageRowsDeleted(account, write.rows, fromFolder);
