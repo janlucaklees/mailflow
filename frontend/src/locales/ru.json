@@ -1263,7 +1263,12 @@
       "drafts": "Черновики",
       "trash": "Корзина",
       "spam": "Спам / нежелательная почта",
-      "archive": "Архив"
+      "archive": "Архив",
+      "archiveStructure": "Структура архива",
+      "archiveStructureNone": "Одна папка",
+      "archiveStructureYear": "По годам",
+      "archiveStructureMonth": "По годам и месяцам",
+      "archiveStructureHint": "Архивированные письма раскладываются по дате получения, например Archive/2026 или Archive/2026/11. Папки создаются при первой необходимости; письма, архивированные ранее, остаются на месте."
     },
     "aliases": {
       "title": "Алиасы",

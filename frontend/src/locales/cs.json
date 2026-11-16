@@ -1464,7 +1464,12 @@
       "drafts": "Koncepty",
       "trash": "Koš",
       "spam": "Spam / nevyžádaná pošta",
-      "archive": "Archiv"
+      "archive": "Archiv",
+      "archiveStructure": "Struktura archivu",
+      "archiveStructureNone": "Jedna složka",
+      "archiveStructureYear": "Podle roku",
+      "archiveStructureMonth": "Podle roku a měsíce",
+      "archiveStructureHint": "Archivovaná pošta se ukládá podle data přijetí, např. Archive/2026 nebo Archive/2026/11. Složky se vytvoří při prvním použití; dříve archivovaná pošta zůstane, kde je."
     },
     "aliases": {
       "title": "Aliasy",

@@ -1263,7 +1263,12 @@
       "drafts": "Drafts",
       "trash": "Trash",
       "spam": "Spam / Junk",
-      "archive": "Archive"
+      "archive": "Archive",
+      "archiveStructure": "Archive structure",
+      "archiveStructureNone": "Single folder",
+      "archiveStructureYear": "By year",
+      "archiveStructureMonth": "By year and month",
+      "archiveStructureHint": "Archived mail is filed by the date it was received, e.g. Archive/2026 or Archive/2026/11. Folders are created when first needed; mail archived earlier stays where it is."
     },
     "aliases": {
       "title": "Aliases",

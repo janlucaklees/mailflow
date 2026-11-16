@@ -1263,7 +1263,12 @@
       "drafts": "草稿",
       "trash": "废件箱",
       "spam": "垃圾邮件",
-      "archive": "归档"
+      "archive": "归档",
+      "archiveStructure": "归档结构",
+      "archiveStructureNone": "单个文件夹",
+      "archiveStructureYear": "按年",
+      "archiveStructureMonth": "按年和月",
+      "archiveStructureHint": "归档邮件按接收日期整理，例如 Archive/2026 或 Archive/2026/11。文件夹会在首次需要时创建；之前归档的邮件保持原位。"
     },
     "aliases": {
       "title": "别名",

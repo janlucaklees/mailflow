@@ -1263,7 +1263,12 @@
       "drafts": "Borradores",
       "trash": "Papelera",
       "spam": "Spam / Correo no deseado",
-      "archive": "Archivo"
+      "archive": "Archivo",
+      "archiveStructure": "Estructura del archivo",
+      "archiveStructureNone": "Una sola carpeta",
+      "archiveStructureYear": "Por año",
+      "archiveStructureMonth": "Por año y mes",
+      "archiveStructureHint": "El correo archivado se guarda según la fecha en que se recibió, p. ej. Archive/2026 o Archive/2026/11. Las carpetas se crean cuando hacen falta; el correo archivado antes se queda donde está."
     },
     "aliases": {
       "title": "Alias",

@@ -1263,7 +1263,12 @@
       "autoDetect": "자동 감지",
       "autoDetectNone": "자동 감지(찾을 수 없음)",
       "save": "매핑 저장",
-      "spam": "스팸/정크"
+      "spam": "스팸/정크",
+      "archiveStructure": "보관함 구조",
+      "archiveStructureNone": "단일 폴더",
+      "archiveStructureYear": "연도별",
+      "archiveStructureMonth": "연도 및 월별",
+      "archiveStructureHint": "보관한 메일은 받은 날짜에 따라 정리됩니다(예: Archive/2026 또는 Archive/2026/11). 폴더는 처음 필요할 때 만들어지며, 이전에 보관한 메일은 그대로 유지됩니다."
     },
     "aliases": {
       "title": "별칭",

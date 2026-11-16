@@ -1188,7 +1188,12 @@
       "drafts": "Entwürfe",
       "trash": "Papierkorb",
       "spam": "Spam / Junk",
-      "archive": "Archiv"
+      "archive": "Archiv",
+      "archiveStructure": "Archivstruktur",
+      "archiveStructureNone": "Ein Ordner",
+      "archiveStructureYear": "Nach Jahr",
+      "archiveStructureMonth": "Nach Jahr und Monat",
+      "archiveStructureHint": "Archivierte E-Mails werden nach ihrem Empfangsdatum abgelegt, z. B. Archive/2026 oder Archive/2026/11. Ordner werden bei Bedarf angelegt; bereits archivierte E-Mails bleiben, wo sie sind."
     },
     "aliases": {
       "title": "Aliasse",

@@ -46,6 +46,7 @@ import { detectProvider } from '../utils/providerDetect.js';
 import { formatRelativeTime, daysSince } from '../utils/relativeTime.js';
 import { formatDateTime, formatDay, formatTime } from '../utils/formatDate.js';
 import { htmlLang } from '../utils/browserLanguage.js';
+import { archiveIsAllMail } from '../utils/archiveStructure.js';
 import SpamSettings from './SpamSettings.jsx';
 import BackupSettings from './BackupSettings.jsx';
 import PasswordInput from './PasswordInput.jsx';
@@ -805,6 +806,7 @@ function AccountsTab() {
   }, [focusedId]);
   const [editTarget, setEditTarget] = useState(null);
   const [folderMappings, setFolderMappings] = useState({});
+  const [archiveGranularity, setArchiveGranularity] = useState('none');
   const [availableFolders, setAvailableFolders] = useState([]);
   const [foldersLoading, setFoldersLoading] = useState(false);
   const [foldersSaving, setFoldersSaving] = useState(false);
@@ -896,6 +898,7 @@ function AccountsTab() {
   const handleFolderMappingOpen = async (account) => {
     setEditTarget(account);
     setFolderMappings(account.folder_mappings || {});
+    setArchiveGranularity(account.archive_granularity || 'none');
     setSubview('folders');
     setFoldersLoading(true);
     try {
@@ -915,8 +918,8 @@ function AccountsTab() {
       for (const [key, val] of Object.entries(folderMappings)) {
         if (val) cleanMappings[key] = val;
       }
-      await api.updateAccount(editTarget.id, { folder_mappings: cleanMappings });
-      updateAccount(editTarget.id, { folder_mappings: cleanMappings });
+      await api.updateAccount(editTarget.id, { folder_mappings: cleanMappings, archive_granularity: archiveGranularity });
+      updateAccount(editTarget.id, { folder_mappings: cleanMappings, archive_granularity: archiveGranularity });
       setSubview('list');
       setEditTarget(null);
     } catch (err) {
@@ -1307,6 +1310,27 @@ function AccountsTab() {
               </div>
             );
           })
+        )}
+        {!foldersLoading && !archiveIsAllMail(folderMappings, availableFolders) && (
+          <div style={{ marginBottom: 14 }}>
+            <label style={{ display: 'block', fontSize: 12, color: 'var(--text-secondary)', marginBottom: 5 }}>
+              {t('admin.folderMappings.archiveStructure')}
+            </label>
+            <select value={archiveGranularity} onChange={e => setArchiveGranularity(e.target.value)} style={selectStyle}>
+              {[
+                ['none', t('admin.folderMappings.archiveStructureNone')],
+                ['year', t('admin.folderMappings.archiveStructureYear')],
+                ['month', t('admin.folderMappings.archiveStructureMonth')],
+              ].map(([value, label]) => (
+                <option key={value} value={value} style={{ background: 'var(--bg-tertiary)' }}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 5, lineHeight: 1.5 }}>
+              {t('admin.folderMappings.archiveStructureHint')}
+            </div>
+          </div>
         )}
         <button
           onClick={handleFolderMappingsSave}

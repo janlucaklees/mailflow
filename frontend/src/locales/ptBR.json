@@ -1263,7 +1263,12 @@
       "drafts": "Rascunhos",
       "trash": "Lixeira",
       "spam": "Spam / Lixo eletrônico",
-      "archive": "Arquivo"
+      "archive": "Arquivo",
+      "archiveStructure": "Estrutura do arquivo",
+      "archiveStructureNone": "Pasta única",
+      "archiveStructureYear": "Por ano",
+      "archiveStructureMonth": "Por ano e mês",
+      "archiveStructureHint": "O e-mail arquivado é organizado pela data de recebimento, por exemplo Archive/2026 ou Archive/2026/11. As pastas são criadas quando necessário; e-mails arquivados antes ficam onde estão."
     },
     "aliases": {
       "title": "Apelidos",

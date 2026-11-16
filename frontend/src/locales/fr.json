@@ -1263,7 +1263,12 @@
       "drafts": "Brouillons",
       "trash": "Corbeille",
       "spam": "Spam / Indésirables",
-      "archive": "Archive"
+      "archive": "Archive",
+      "archiveStructure": "Structure de l’archive",
+      "archiveStructureNone": "Un seul dossier",
+      "archiveStructureYear": "Par année",
+      "archiveStructureMonth": "Par année et par mois",
+      "archiveStructureHint": "Les messages archivés sont classés selon leur date de réception, par ex. Archive/2026 ou Archive/2026/11. Les dossiers sont créés au besoin ; les messages déjà archivés restent où ils sont."
     },
     "aliases": {
       "title": "Alias",

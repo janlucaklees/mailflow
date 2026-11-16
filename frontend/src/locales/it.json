@@ -1263,7 +1263,12 @@
       "drafts": "Bozze",
       "trash": "Cestino",
       "spam": "Spam / Posta indesiderata",
-      "archive": "Archivio"
+      "archive": "Archivio",
+      "archiveStructure": "Struttura dell’archivio",
+      "archiveStructureNone": "Una sola cartella",
+      "archiveStructureYear": "Per anno",
+      "archiveStructureMonth": "Per anno e mese",
+      "archiveStructureHint": "La posta archiviata viene ordinata in base alla data di ricezione, ad es. Archive/2026 o Archive/2026/11. Le cartelle vengono create quando servono; la posta archiviata in precedenza resta dov’è."
     },
     "aliases": {
       "title": "Alias",

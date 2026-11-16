@@ -1279,7 +1279,12 @@
       "drafts": "Wersje robocze",
       "trash": "Kosz",
       "spam": "Spam / Niechciane",
-      "archive": "Archiwizuj"
+      "archive": "Archiwizuj",
+      "archiveStructure": "Struktura archiwum",
+      "archiveStructureNone": "Jeden folder",
+      "archiveStructureYear": "Według roku",
+      "archiveStructureMonth": "Według roku i miesiąca",
+      "archiveStructureHint": "Zarchiwizowana poczta jest układana według daty odebrania, np. Archive/2026 lub Archive/2026/11. Foldery są tworzone, gdy są potrzebne; wcześniej zarchiwizowana poczta zostaje na swoim miejscu."
     },
     "aliases": {
       "title": "Aliasy",
