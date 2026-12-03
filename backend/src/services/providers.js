@@ -182,6 +182,22 @@ export const PROVIDERS = {
     poolPrewarm: false,
     secondaryOverPool: true,
   },
+  mxroute: {
+    // MXroute counts logins per hosting account, not per mailbox, and its support flags an
+    // account whose clients log in too often. Eight mailboxes under one account, each opening
+    // a fresh login for the folder status cycle every minute, came to a login every 7.5
+    // seconds. So the periodic work shares the pooled session, as it does on Yahoo, Gmail and
+    // Zoho. The pool keeps its default size: the limit here is on logins, not on sessions.
+    batchSize: 100, batchDelay: 1500, errorDelay: 15000, batchesPerConn: 15,
+    connectStaggerMs: 500,
+    fetchBody: false,
+    pushesFlags: true,
+    snippetIndex: true,
+    speculativeFetch: true,
+    skipFolderPatterns: [],
+    skipFolderNames: [],
+    secondaryOverPool: true,
+  },
   generic: {
     batchSize: 100, batchDelay: 1500, errorDelay: 15000, batchesPerConn: 15,
     connectStaggerMs: 500, // unknown provider — moderate connect spacing (#218)
@@ -205,5 +221,8 @@ export function providerProfile(account) {
   // imap.zoho.com, imappro.zoho.com and Zoho's regional data centers (imap.zoho.eu, imap.zohocloud.ca
   // in Canada, and so on).
   if (/(^|\.)(zoho\.(com|eu|in|com\.au|jp|com\.cn|sa|uk)|zohocloud\.ca)$/.test(host)) return PROVIDERS.zoho;
+  // MXroute's servers are <name>.mxrouting.net. A mailbox reached through the customer's own
+  // host name (mail.example.org) is not recognised and stays generic.
+  if (/(^|\.)(mxrouting\.net|mxroute\.com)$/.test(host)) return PROVIDERS.mxroute;
   return PROVIDERS.generic;
 }

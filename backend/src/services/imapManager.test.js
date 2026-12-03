@@ -230,6 +230,24 @@ describe('providerProfile — host detection', () => {
   });
 
   it.each([
+    ['heracles.mxrouting.net'],
+    ['mail.mxroute.com'],
+  ])('detects mxroute for %s, with its count check over the pool', host => {
+    const profile = providerProfile(account(host));
+    expect(profile).toBe(PROVIDERS.mxroute);
+    // MXroute counts logins per hosting account, not per mailbox: the periodic work shares an
+    // open session rather than logging in. Everything else as generic.
+    expect(profile).toEqual({ ...PROVIDERS.generic, secondaryOverPool: true });
+  });
+
+  it.each([
+    ['mxrouting.net.example.org'],
+    ['mail.notmxroute.com'],
+  ])('does not take %s for mxroute', host => {
+    expect(providerProfile(account(host))).toBe(PROVIDERS.generic);
+  });
+
+  it.each([
     ['imap.mail.me.com'],
     ['imap.icloud.com'],
     ['imap.apple.com'],
