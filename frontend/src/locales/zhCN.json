@@ -1372,6 +1372,8 @@
       "syncFrequencyDesc": "MailFlow 检查新邮件的频率",
       "folderSyncFrequency": "文件夹结构同步频率",
       "folderSyncFrequencyDesc": "MailFlow 从服务器刷新每个账户文件夹列表的频率（在其他应用中创建的文件夹）",
+      "folderCountFrequency": "文件夹计数检查频率",
+      "folderCountFrequencyDesc": "MailFlow 与服务器核对每个账户文件夹的频率。间隔越长，在邮件服务商处的登录次数越少，但到达收件箱以外文件夹的邮件及其未读角标可能会相应延迟显示",
       "threadingMode": "会话归并",
       "threadingOff": "关闭",
       "threadingOffDesc": "每封邮件单独显示",

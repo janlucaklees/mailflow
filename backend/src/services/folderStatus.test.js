@@ -1,7 +1,7 @@
 import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
 vi.mock('./db.js', () => ({ query: vi.fn() }));
 import { query } from './db.js';
-import { validFolderStatus, observeFolder, folderNeedsSync, publicFolderCounts, FolderStatusMonitor, folderStaleMs, STATUS_FOLDER_BATCH, STATUS_STALE_MS } from './folderStatus.js';
+import { validFolderStatus, observeFolder, folderNeedsSync, publicFolderCounts, FolderStatusMonitor, folderStaleMs, statusStaleMs, STATUS_FOLDER_BATCH, STATUS_STALE_MS, STATUS_INTERVAL_CHOICES_S } from './folderStatus.js';
 const good = { messages: 10, unseen: 3, uidNext: 42, uidValidity: 8n, highestModseq: 9007199254740993n };
 beforeEach(() => { query.mockReset(); });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
@@ -238,5 +238,70 @@ describe('freshness allowance tracks the rotation the monitor actually performs'
     const row = { path: 'Sent', server_counts_at: new Date(0), server_total_count: '1', server_unread_count: '0' };
     expect(publicFolderCounts(row, 200000, { selectableFolders: 16 }).counts_stale).toBe(false);
     expect(publicFolderCounts(row, 200000, { selectableFolders: 6 }).counts_stale).toBe(true);
+  });
+});
+
+describe('the count check runs as often as the user asked', () => {
+  const arrange = intervalFor => {
+    query.mockImplementation(async sql => sql.includes('SELECT f.*') ? { rows: [{ path: 'INBOX' }] }
+      : sql.includes('nextval') ? { rows: [{ revision: '1', started_at: new Date(0) }] } : { rows: [{ id: 'f' }] });
+    const withClient = vi.fn(async (_a, fn) => fn({ status: async () => good }));
+    const monitor = new FolderStatusMonitor({ withClient, enqueueSync: () => true, broadcast: vi.fn(), intervalFor });
+    return { monitor, withClient };
+  };
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('offers one, five and fifteen minutes', () => {
+    expect(STATUS_INTERVAL_CHOICES_S).toEqual([60, 300, 900]);
+  });
+
+  it('waits the account\'s own interval between cycles, not the default minute', async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    const { monitor, withClient } = arrange(account => account.user_id === 'slow' ? 900000 : 60000);
+    const slow = { id: 'a', user_id: 'slow' }, fast = { id: 'b', user_id: 'fast' };
+    await monitor.refresh(slow);
+    await monitor.refresh(fast);
+    vi.setSystemTime(1_000_000 + 61000);
+    await monitor.refresh(slow);
+    await monitor.refresh(fast);
+    expect(withClient.mock.calls.map(c => c[0].id)).toEqual(['a', 'b', 'b']);
+    vi.setSystemTime(1_000_000 + 901000);
+    await monitor.refresh(slow);
+    expect(withClient.mock.calls.map(c => c[0].id)).toEqual(['a', 'b', 'b', 'a']);
+  });
+
+  it('never backs a failing account off for less than its interval', async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { monitor, withClient } = arrange(() => 900000);
+    withClient.mockRejectedValue(new Error('refused'));
+    await monitor.refresh({ id: 'a', user_id: 'slow' });
+    expect(monitor.nextCheck.get('a')).toBe(1_000_000 + 900000);
+  });
+
+  it('lets a shortened interval take effect at once, but not for an account that is failing', async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { monitor, withClient } = arrange(() => 900000);
+    await monitor.refresh({ id: 'ok', user_id: 'u' });
+    withClient.mockRejectedValueOnce(new Error('refused'));
+    await monitor.refresh({ id: 'bad', user_id: 'u' });
+    monitor.intervalChanged();
+    expect(monitor.nextCheck.has('ok')).toBe(false);
+    expect(monitor.nextCheck.has('bad')).toBe(true);
+  });
+
+  it('allows a count three cycles of the chosen interval before calling it stale', () => {
+    expect(statusStaleMs()).toBe(STATUS_STALE_MS);
+    expect(statusStaleMs(60000)).toBe(STATUS_STALE_MS);
+    expect(statusStaleMs(900000)).toBe(2700000);
+    const inbox = { path: 'INBOX', server_counts_at: new Date(0), server_total_count: '1', server_unread_count: '0' };
+    // Sixteen minutes old on a fifteen-minute check is one cycle, not a stalled monitor.
+    expect(publicFolderCounts(inbox, 960000, { statusIntervalMs: 900000 }).counts_stale).toBe(false);
+    expect(publicFolderCounts(inbox, 960000).counts_stale).toBe(true);
+    const sent = { ...inbox, path: 'Sent' };
+    // 16 folders take three cycles to rotate: 3 * 15 min * 1.5.
+    expect(folderStaleMs(16, 900000)).toBe(4050000);
+    expect(publicFolderCounts(sent, 4000000, { selectableFolders: 16, statusIntervalMs: 900000 }).counts_stale).toBe(false);
   });
 });

@@ -17,7 +17,9 @@ export const PENDING_SETTLE_MS = 6000;
 
 // Freshness allowance for the per-account totals, which come from INBOX. INBOX is polled every
 // monitor cycle, so three cycles of slack. Mirrors STATUS_STALE_MS in backend folderStatus.js;
-// rotating folders get a longer, rotation-derived allowance computed server-side.
+// rotating folders get a longer, rotation-derived allowance computed server-side. A user who
+// has the count check run less often gets a longer one, which the server sends with each
+// snapshot as staleAfterMs.
 export const ACCOUNT_COUNT_STALE_MS = 180000;
 
 // How long a window holds the user's change while the server has not counted the mailbox since:
@@ -119,7 +121,7 @@ export function displayCountSnapshot(server, pending, accounts, now = Date.now()
   const byAccount = { ...server.byAccount };
   const snapshots = { ...server.snapshots };
   for (const [id, s] of Object.entries(snapshots)) {
-    if (s) snapshots[id] = { ...s, stale: s.stale || !s.observedAt || now - new Date(s.observedAt).getTime() > ACCOUNT_COUNT_STALE_MS };
+    if (s) snapshots[id] = { ...s, stale: s.stale || !s.observedAt || now - new Date(s.observedAt).getTime() > (s.staleAfterMs || ACCOUNT_COUNT_STALE_MS) };
   }
   for (const [id, p] of Object.entries(pending)) {
     if (pendingOpen(id, p, server, now) && Object.hasOwn(byAccount, id)) byAccount[id] = Math.max(0, p.base + p.delta);

@@ -1,5 +1,5 @@
 import { notifyMessageRowsDeleted } from '../services/messageRowsDeleted.js';
-import { STATUS_STALE_MS } from '../services/folderStatus.js';
+import { statusStaleMs } from '../services/folderStatus.js';
 import { Router } from 'express';
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -397,13 +397,14 @@ router.get('/unread-counts', async (req, res) => {
     FROM email_accounts a LEFT JOIN folders f ON f.account_id=a.id AND f.path='INBOX'
     WHERE a.user_id=$1 AND a.enabled`, [req.session.userId]);
   const byAccount = {}, snapshots = {};
+  const staleMs = statusStaleMs(imapManager.statusIntervalMsForUser?.(req.session.userId));
   let total = 0, complete = true;
   for (const row of result.rows) {
     const known = row.count != null && row.server_counts_at != null;
     const count = known ? Number(row.count) : null;
     byAccount[row.account_id] = count;
-    const stale = !known || !!row.status_error || Date.now() - new Date(row.server_counts_at).getTime() > STATUS_STALE_MS;
-    snapshots[row.account_id] = { totalCount: known && row.server_total_count != null ? Number(row.server_total_count) : null, revision: row.server_count_revision || '0', attemptRevision: row.status_attempt_revision || row.server_count_revision || '0', observedAt: row.server_counts_at || null, stale, known };
+    const stale = !known || !!row.status_error || Date.now() - new Date(row.server_counts_at).getTime() > staleMs;
+    snapshots[row.account_id] = { totalCount: known && row.server_total_count != null ? Number(row.server_total_count) : null, revision: row.server_count_revision || '0', attemptRevision: row.status_attempt_revision || row.server_count_revision || '0', observedAt: row.server_counts_at || null, stale, known, staleAfterMs: staleMs };
     if (row.include_in_unified_inbox !== false) {
       if (known) total += count;
       if (stale) complete = false;

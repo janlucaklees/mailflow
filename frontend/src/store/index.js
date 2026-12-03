@@ -623,6 +623,13 @@ export const useStore = create((set, get) => ({
     set({ folderSyncInterval: seconds });
     schedulePrefSave({ folderSyncInterval: String(seconds) });
   },
+  // How often the folder counts are checked against the server, in seconds.
+  folderCountInterval: parseInt(localStorage.getItem('mailflow_folder_count_interval')) || 60,
+  setFolderCountInterval: (seconds) => {
+    localStorage.setItem('mailflow_folder_count_interval', String(seconds));
+    set({ folderCountInterval: seconds });
+    schedulePrefSave({ folderCountInterval: String(seconds) });
+  },
   notificationSound: localStorage.getItem('mailflow_notification_sound') || 'tritone',
   setNotificationSound: (sound) => {
     localStorage.setItem('mailflow_notification_sound', sound);
@@ -1475,6 +1482,13 @@ export const useStore = create((set, get) => ({
         if ([0, 900, 1800, 3600].includes(n)) {
           localStorage.setItem('mailflow_folder_sync_interval', String(n));
           set({ folderSyncInterval: n });
+        }
+      }
+      if (prefs.folderCountInterval != null) {
+        const n = parseInt(prefs.folderCountInterval);
+        if ([60, 300, 900].includes(n)) {
+          localStorage.setItem('mailflow_folder_count_interval', String(n));
+          set({ folderCountInterval: n });
         }
       }
       // blockRemoteImages: explicit false disables blocking; anything else keeps the default (true)

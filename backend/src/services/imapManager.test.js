@@ -180,6 +180,44 @@ describe('live reply draft lookup', () => {
 
 // ── providerProfile — host detection ─────────────────────────────────────────
 
+describe('folder count check interval per user', () => {
+  const arrange = () => {
+    const manager = Object.create(ImapManager.prototype);
+    manager.userStatusIntervalMs = new Map();
+    manager.folderStatusMonitor = { intervalChanged: vi.fn() };
+    return manager;
+  };
+
+  it('checks every minute until told otherwise', () => {
+    expect(arrange().statusIntervalMsForUser('u1')).toBe(60000);
+  });
+
+  it('loads the saved choice for users it has not seen, without waiting for them to sign in', async () => {
+    const manager = arrange();
+    query.mockResolvedValueOnce({ rows: [{ id: 'slow', seconds: '900' }, { id: 'odd', seconds: '5' }] });
+    await manager._loadStatusIntervals(['slow', 'slow', 'odd', 'unset']);
+    expect(query.mock.calls.at(-1)[1]).toEqual([['slow', 'odd', 'unset']]);
+    expect(manager.statusIntervalMsForUser('slow')).toBe(900000);
+    // A stored value the setting does not offer, and no stored value, both mean the default.
+    expect(manager.statusIntervalMsForUser('odd')).toBe(60000);
+    expect(manager.statusIntervalMsForUser('unset')).toBe(60000);
+    const calls = query.mock.calls.length;
+    await manager._loadStatusIntervals(['slow', 'odd', 'unset']);
+    expect(query.mock.calls.length).toBe(calls);
+  });
+
+  it('keeps a choice saved while the stored one was being read', async () => {
+    const manager = arrange();
+    query.mockImplementationOnce(async () => {
+      manager.updateStatusIntervalForUser('u1', 300000);
+      return { rows: [{ id: 'u1', seconds: '900' }] };
+    });
+    await manager._loadStatusIntervals(['u1']);
+    expect(manager.statusIntervalMsForUser('u1')).toBe(300000);
+    expect(manager.folderStatusMonitor.intervalChanged).toHaveBeenCalled();
+  });
+});
+
 describe('providerProfile — host detection', () => {
   it.each([
     ['imap.gmail.com'],

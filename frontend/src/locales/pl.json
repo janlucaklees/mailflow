@@ -1388,6 +1388,8 @@
       "syncFrequencyDesc": "Jak często MailFlow sprawdza najnowsze wiadomości",
       "folderSyncFrequency": "Częstotliwość synchronizacji struktury folderów",
       "folderSyncFrequencyDesc": "Jak często MailFlow odświeża listę folderów każdego konta na podstawie serwera (w tym folderów utworzonych w innych aplikacjach)",
+      "folderCountFrequency": "Częstotliwość sprawdzania liczników folderów",
+      "folderCountFrequencyDesc": "Jak często MailFlow porównuje foldery każdego konta z serwerem. Dłuższy odstęp oznacza mniej logowań u dostawcy poczty, ale wiadomości trafiające do folderów innych niż skrzynka odbiorcza oraz ich liczniki nieprzeczytanych mogą pojawiać się z takim opóźnieniem",
       "threadingMode": "Grupowanie rozmów",
       "threadingOff": "Wyłączone",
       "threadingOffDesc": "Każda wiadomość jest wyświetlana osobno",

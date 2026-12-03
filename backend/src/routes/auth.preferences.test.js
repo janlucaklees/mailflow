@@ -5,6 +5,7 @@ vi.mock('../index.js', () => ({
   imapManager: {
     updateSyncIntervalForUser: vi.fn(),
     updateFolderSyncIntervalForUser: vi.fn(),
+    updateStatusIntervalForUser: vi.fn(),
   },
 }));
 vi.mock('../services/encryption.js', () => ({
@@ -298,5 +299,29 @@ describe('PATCH /auth/preferences timeFormat (#758)', () => {
   it('leaves timeFormat alone when it is not sent', async () => {
     await patchPreferences({ session: { userId: 'user-1' }, body: { pageSize: '50' } }, res());
     expect(query.mock.calls[0][1][48]).toBeNull();
+  });
+});
+
+describe('PATCH /auth/preferences folderCountInterval', () => {
+  const res = () => ({ status: vi.fn().mockReturnThis(), json: vi.fn() });
+
+  for (const value of ['60', '300', '900']) {
+    it(`stores ${value} seconds and tells the engine`, async () => {
+      const { imapManager } = await import('../index.js');
+      imapManager.updateStatusIntervalForUser.mockClear();
+      await patchPreferences({ session: { userId: 'user-1' }, body: { folderCountInterval: value } }, res());
+      const [sql, params] = query.mock.calls[0];
+      expect(sql).toContain("jsonb_build_object('folderCountInterval', $52::text)");
+      expect(params[51]).toBe(value);
+      expect(imapManager.updateStatusIntervalForUser).toHaveBeenCalledWith('user-1', Number(value) * 1000);
+    });
+  }
+
+  it('ignores a value the setting does not offer, so the engine never runs on it', async () => {
+    const { imapManager } = await import('../index.js');
+    imapManager.updateStatusIntervalForUser.mockClear();
+    await patchPreferences({ session: { userId: 'user-1' }, body: { folderCountInterval: '5' } }, res());
+    expect(query.mock.calls[0][1][51]).toBeNull();
+    expect(imapManager.updateStatusIntervalForUser).not.toHaveBeenCalled();
   });
 });

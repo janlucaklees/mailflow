@@ -1372,6 +1372,8 @@
       "syncFrequencyDesc": "Ogni quanto MailFlow controlla le nuove email",
       "folderSyncFrequency": "Frequenza di sincronizzazione delle cartelle",
       "folderSyncFrequencyDesc": "Ogni quanto MailFlow aggiorna l'elenco delle cartelle di ogni account dal server (cartelle create in altre app)",
+      "folderCountFrequency": "Frequenza di controllo dei contatori delle cartelle",
+      "folderCountFrequencyDesc": "Ogni quanto MailFlow confronta le cartelle di ogni account con il server. Un intervallo più lungo significa meno accessi presso il tuo provider di posta, ma la posta che arriva in cartelle diverse dalla posta in arrivo, e i relativi contatori dei non letti, possono comparire con altrettanto ritardo",
       "threadingMode": "Raggruppamento conversazioni",
       "threadingOff": "Disattivato",
       "threadingOffDesc": "Ogni messaggio mostrato singolarmente",

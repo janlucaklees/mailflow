@@ -1708,6 +1708,8 @@
       "syncFrequencyDesc": "Jak často MailFlow kontroluje nové e-maily",
       "folderSyncFrequency": "Frekvence synchronizace struktury složek",
       "folderSyncFrequencyDesc": "Jak často MailFlow načte ze serveru aktuální seznam složek jednotlivých účtů (včetně složek vytvořených v jiných aplikacích)",
+      "folderCountFrequency": "Frekvence kontroly počtů ve složkách",
+      "folderCountFrequencyDesc": "Jak často MailFlow porovnává složky jednotlivých účtů se serverem. Delší interval znamená méně přihlášení u poskytovatele pošty, ale zprávy doručené do jiných složek než doručená pošta a jejich počty nepřečtených se mohou objevit o tuto dobu později",
       "threadingMode": "Seskupování do konverzací",
       "threadingOff": "Vypnuto",
       "threadingOffDesc": "Každá zpráva se zobrazuje samostatně",

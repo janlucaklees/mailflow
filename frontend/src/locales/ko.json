@@ -1371,6 +1371,8 @@
       "swipeDisabledDesc": "이 스와이프 방향을 끄세요",
       "folderSyncFrequency": "폴더 구조 동기화 빈도",
       "folderSyncFrequencyDesc": "MailFlow가 서버에서 각 계정의 폴더 목록(다른 앱에서 생성된 폴더)을 새로 고치는 빈도",
+      "folderCountFrequency": "폴더 개수 확인 빈도",
+      "folderCountFrequencyDesc": "MailFlow가 각 계정의 폴더를 서버와 대조하는 빈도입니다. 간격이 길수록 메일 제공업체에 로그인하는 횟수가 줄어들지만, 받은편지함 이외의 폴더에 도착한 메일과 읽지 않음 배지는 그만큼 늦게 표시될 수 있습니다",
       "threadingOn": "켬",
       "syncFrequency": "이메일 동기화 빈도",
       "threadingMode": "대화 스레딩",

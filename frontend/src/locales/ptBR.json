@@ -1372,6 +1372,8 @@
       "syncFrequencyDesc": "Com que frequência o MailFlow verifica novos e-mails",
       "folderSyncFrequency": "Frequência de sincronização da estrutura de pastas",
       "folderSyncFrequencyDesc": "Com que frequência o MailFlow atualiza a lista de pastas de cada conta a partir do servidor (pastas criadas em outros apps)",
+      "folderCountFrequency": "Frequência de verificação dos contadores de pastas",
+      "folderCountFrequencyDesc": "Com que frequência o MailFlow confere as pastas de cada conta com o servidor. Um intervalo maior significa menos logins no seu provedor de e-mail, mas os e-mails que chegam a pastas que não são a caixa de entrada, e seus contadores de não lidos, podem aparecer com esse atraso",
       "threadingMode": "Agrupamento em conversas",
       "threadingOff": "Desativado",
       "threadingOffDesc": "Cada mensagem exibida individualmente",

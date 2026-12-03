@@ -1372,6 +1372,8 @@
       "syncFrequencyDesc": "Con qué frecuencia MailFlow comprueba nuevos correos",
       "folderSyncFrequency": "Frecuencia de sincronización de carpetas",
       "folderSyncFrequencyDesc": "Con qué frecuencia MailFlow actualiza la lista de carpetas de cada cuenta desde el servidor (carpetas creadas en otras aplicaciones)",
+      "folderCountFrequency": "Frecuencia de comprobación de los contadores de carpetas",
+      "folderCountFrequencyDesc": "Con qué frecuencia MailFlow comprueba las carpetas de cada cuenta con el servidor. Un intervalo más largo supone menos inicios de sesión en tu proveedor de correo, pero el correo que llega a carpetas distintas de la bandeja de entrada, y sus contadores de no leídos, pueden aparecer con ese retraso",
       "threadingMode": "Agrupación por conversación",
       "threadingOff": "Desactivado",
       "threadingOffDesc": "Cada mensaje se muestra individualmente",

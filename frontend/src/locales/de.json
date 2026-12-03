@@ -1290,6 +1290,8 @@
       "syncFrequencyDesc": "Wie oft MailFlow auf neue E-Mails prüft",
       "folderSyncFrequency": "Synchronisierungshäufigkeit der Ordnerstruktur",
       "folderSyncFrequencyDesc": "Wie oft MailFlow die Ordnerliste jedes Kontos vom Server aktualisiert (in anderen Apps erstellte Ordner)",
+      "folderCountFrequency": "Häufigkeit der Ordnerzähler-Prüfung",
+      "folderCountFrequencyDesc": "Wie oft MailFlow die Ordner jedes Kontos mit dem Server abgleicht. Ein längeres Intervall bedeutet weniger Anmeldungen bei deinem E-Mail-Anbieter, aber E-Mails, die in anderen Ordnern als dem Posteingang ankommen, und deren Ungelesen-Zähler können entsprechend später erscheinen",
       "threadingMode": "Gesprächs-Threading",
       "threadingOff": "Aus",
       "threadingOffDesc": "Jede Nachricht einzeln angezeigt",

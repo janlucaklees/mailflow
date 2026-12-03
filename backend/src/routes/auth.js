@@ -5,6 +5,7 @@ import { authenticator } from 'otplib';
 import QRCode from 'qrcode';
 import { query, pool, withTransaction } from '../services/db.js';
 import { imapManager } from '../index.js';
+import { STATUS_INTERVAL_CHOICES_S } from '../services/folderStatus.js';
 import { decrypt, encrypt } from '../services/encryption.js';
 import { pushConfigured } from '../services/pushNotifications.js';
 import { validateHost, resolveForConnection } from '../services/hostValidation.js';
@@ -695,7 +696,7 @@ export async function patchPreferences(req, res) {
           autoLockMinutes, showMobileAvatars, gravatarAvatars, folderSyncInterval,
           folderOrder, senderFavicons, showMessagePreviews, defaultSender,
           conversationMode, hoverActionSet, autoOpenReplyDrafts, afterRemove, darkEmailBodies, listSort,
-          timeFormat, sessionDays, autosaveDrafts } = req.body;
+          timeFormat, sessionDays, autosaveDrafts, folderCountInterval } = req.body;
   if (autosaveDrafts !== undefined && typeof autosaveDrafts !== 'boolean') {
     return res.status(400).json({ error: 'autosaveDrafts must be a boolean' });
   }
@@ -731,6 +732,8 @@ export async function patchPreferences(req, res) {
   const autoLockMinutesVal    = [0, 1, 5, 15, 30].includes(Number(autoLockMinutes)) ? String(Number(autoLockMinutes)) : null;
   // Folder-structure sync cadence in seconds; 0 = never.
   const folderSyncIntervalVal = folderSyncInterval != null && [0, 900, 1800, 3600].includes(Number(folderSyncInterval)) ? String(Number(folderSyncInterval)) : null;
+  // How often the folder counts are checked against the server, in seconds.
+  const folderCountIntervalVal = folderCountInterval != null && STATUS_INTERVAL_CHOICES_S.includes(Number(folderCountInterval)) ? String(Number(folderCountInterval)) : null;
   // User-defined AI actions: bound the array and each field so the JSONB can't grow unbounded.
   const aiActionsJson = (() => {
     if (!Array.isArray(aiActions)) return null;
@@ -834,6 +837,7 @@ export async function patchPreferences(req, res) {
       || CASE WHEN $49::text IS NOT NULL THEN jsonb_build_object('timeFormat', $49::text) ELSE '{}'::jsonb END
       || CASE WHEN $50::int IS NOT NULL THEN jsonb_build_object('sessionDays', $50::int) ELSE '{}'::jsonb END
       || CASE WHEN $51::boolean IS NOT NULL THEN jsonb_build_object('autosaveDrafts', $51::boolean) ELSE '{}'::jsonb END
+      || CASE WHEN $52::text IS NOT NULL THEN jsonb_build_object('folderCountInterval', $52::text) ELSE '{}'::jsonb END
     WHERE id = $1
   `, [req.session.userId, theme ?? null, font ?? null, layout ?? null, notificationSound ?? null,
       pageSize ?? null, scrollMode ?? null, syncInterval ?? null,
@@ -845,7 +849,8 @@ export async function patchPreferences(req, res) {
       rightSidebarWidth, rightSidebarHidden, gtdCollapsedSectionsJson, gtdPetSlug, autoLockMinutesVal,
       showMobileAvatars ?? null, gravatarAvatars ?? null, folderSyncIntervalVal, folderOrderJson, senderFaviconsVal,
       showMessagePreviews ?? null, defaultSenderVal, conversationModeVal, hoverActionSetJson, autoOpenReplyDrafts ?? null,
-      afterRemoveVal, darkEmailBodies ?? null, listSortJson, timeFormatVal, sessionDaysVal, autosaveDrafts ?? null]);
+      afterRemoveVal, darkEmailBodies ?? null, listSortJson, timeFormatVal, sessionDaysVal, autosaveDrafts ?? null,
+      folderCountIntervalVal]);
 
   if (sessionDaysVal != null) {
     rememberSessionDays(req.session.userId, sessionDaysVal);
@@ -861,6 +866,9 @@ export async function patchPreferences(req, res) {
   }
   if (folderSyncIntervalVal != null) {
     imapManager.updateFolderSyncIntervalForUser(req.session.userId, parseInt(folderSyncIntervalVal) * 1000);
+  }
+  if (folderCountIntervalVal != null) {
+    imapManager.updateStatusIntervalForUser(req.session.userId, parseInt(folderCountIntervalVal) * 1000);
   }
   if (categorizationEnabled != null) {
     invalidateGlobalCategorizationCache(req.session.userId);

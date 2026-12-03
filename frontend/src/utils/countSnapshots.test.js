@@ -69,6 +69,14 @@ test('unknown counts stay unknown and time alone can make a count stale', () => 
   assert.equal(displayCountSnapshot(initial, {}, accounts, 0).complete, false);
   assert.equal(displayCountSnapshot(sample(10,20), {}, accounts, 180001).snapshots.a.stale, true);
 });
+test('a count checked every fifteen minutes is not stale after four', () => {
+  const slow = sample(10, 20);
+  slow.snapshots.a.staleAfterMs = 2700000;
+  const shown = displayCountSnapshot(slow, {}, accounts, 240000);
+  assert.equal(shown.snapshots.a.stale, false);
+  assert.equal(shown.snapshots.b.stale, true, 'an account on the default check keeps the three-minute allowance');
+  assert.equal(displayCountSnapshot(slow, {}, accounts, 2700001).snapshots.a.stale, true);
+});
 test('folder responses cannot overwrite a later observation or reintroduce removed folders', () => {
   const old = [{ path: 'INBOX', unread_count: 4, status_attempt_revision: '3' }, { path: 'removed' }];
   const incoming = [{ path: 'INBOX', unread_count: 5, status_attempt_revision: '2', name: 'Inbox' }];

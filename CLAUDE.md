@@ -168,7 +168,7 @@ places where a mistake is expensive, invisible until much later, or both:
 Things that will bite you if you do not know them.
 
 - **Matching counts are not proof of a healthy sync.** `folderStatus.js` asks IMAP `STATUS`
-  about once a minute, and the API serves those server numbers with `counts_known` and
+  about once a minute (or as often as the Folder count check setting says), and the API serves those server numbers with `counts_known` and
   `counts_stale`. A disagreement with the cached rows queues a resync, but equal counts
   cannot prove equal UID sets, so `folderNeedsSync()` also re-checks membership every 15
   minutes. Counts derived from MailFlow's own rows are a cache, and reading them as

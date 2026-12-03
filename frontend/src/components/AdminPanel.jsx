@@ -2253,7 +2253,7 @@ function LayoutsTab() {
 function BehaviorTab() {
   const { t } = useTranslation();
   const isMobile = useMobile();
-  const { swipeActions, setSwipeAction, syncInterval, setSyncInterval, folderSyncInterval, setFolderSyncInterval, autoOpenReplyDrafts, setAutoOpenReplyDrafts, autosaveDrafts, setAutosaveDrafts, plaintextEmail, setPlaintextEmail, replyDefault, setReplyDefault, afterRemove, setAfterRemove, markReadBehavior, setMarkReadBehavior, markReadDelay, setMarkReadDelay, accounts, defaultSender, setDefaultSender } = useStore();
+  const { swipeActions, setSwipeAction, syncInterval, setSyncInterval, folderSyncInterval, setFolderSyncInterval, folderCountInterval, setFolderCountInterval, autoOpenReplyDrafts, setAutoOpenReplyDrafts, autosaveDrafts, setAutosaveDrafts, plaintextEmail, setPlaintextEmail, replyDefault, setReplyDefault, afterRemove, setAfterRemove, markReadBehavior, setMarkReadBehavior, markReadDelay, setMarkReadDelay, accounts, defaultSender, setDefaultSender } = useStore();
 
   // "Set MailFlow as your default email app": registerProtocolHandler is the
   // cross-browser path (works in Firefox and non-installed Chromium) and must be
@@ -2441,6 +2441,18 @@ function BehaviorTab() {
               { value: 1800, label: '30 min' },
               { value: 3600, label: '1 hour' },
               { value: 0,    label: t('common.never') },
+            ]}
+          />
+        </SettingRow>
+
+        <SettingRow label={t('admin.messageList.folderCountFrequency')} desc={t('admin.messageList.folderCountFrequencyDesc')}>
+          <ChoiceChips
+            isActive={v => folderCountInterval === v}
+            onSelect={setFolderCountInterval}
+            options={[
+              { value: 60,  label: '1 min' },
+              { value: 300, label: '5 min' },
+              { value: 900, label: '15 min' },
             ]}
           />
         </SettingRow>
