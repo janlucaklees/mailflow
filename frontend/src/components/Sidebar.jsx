@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useStore } from '../store/index.js';
 import { totalBadge, unreadBadge } from '../utils/unreadBadge.js';
 import { api } from '../utils/api.js';
+import { inboxMoveDelta } from '../utils/inboxBadge.js';
 import { resolveThreadMessages } from '../utils/threadActions.js';
 import { keepDraftsApart } from '../utils/conversationActions.js';
 import { folderDisplayName, folderDisplayNameForPath, folderRole } from '../utils/folderDisplay.js';
@@ -18,6 +19,7 @@ import {
   existingHiddenPaths,
   moveHiddenPaths,
   resolveFolderOrderDrop,
+  splitMessageDrop,
 } from '../utils/sidebar.js';
 import { useMobile } from '../hooks/useMobile.js';
 import LogoMark from './LogoMark.jsx';
@@ -330,7 +332,7 @@ export default function Sidebar() {
     return () => document.removeEventListener('dragend', clear);
   }, [clearFolderDrag]);
 
-  const handleMsgDrop = useCallback(async (e, targetFolder) => {
+  const handleMsgDrop = useCallback(async (e, targetAccountId, targetFolder) => {
     e.preventDefault();
     setMsgDragTarget(null);
     const raw = e.dataTransfer.getData('application/x-mailflow-message');
@@ -339,6 +341,7 @@ export default function Sidebar() {
     try { payload = JSON.parse(raw); } catch { return; }
     const state = useStore.getState();
     const pool = [...state.messages, ...state.searchResults];
+    const notifyOtherAccount = () => state.addNotification({ title: t('messageList.bulkMoved.otherAccount') });
 
     // `msgs` are the rows the list hides and puts back; `movedIds` are what the server is asked
     // to move. They are the same thing for ordinary rows and deliberately differ for a thread:
@@ -349,6 +352,10 @@ export default function Sidebar() {
     if (payload.threadId) {
       const row = pool.find(m => m.id === payload.messageId);
       if (!row) return;
+      if (row.account_id !== targetAccountId) {
+        notifyOtherAccount();
+        return;
+      }
       let threadMsgs;
       try {
         // The server decides what a thread contains, never the expansion-time cache — a thread
@@ -374,15 +381,21 @@ export default function Sidebar() {
       msgs = [row];
     } else {
       const ids = payload.messageIds ?? [payload.messageId];
-      msgs = ids
-        .map(id => pool.find(m => m.id === id))
-        .filter(m => m != null && m.folder !== targetFolder);
+      const drop = splitMessageDrop(
+        ids.map(id => pool.find(m => m.id === id)).filter(m => m != null),
+        targetAccountId,
+        targetFolder,
+      );
+      if (drop.otherAccount > 0) notifyOtherAccount();
+      msgs = drop.moving;
       movedIds = msgs.map(m => m.id);
     }
     if (!msgs.length) return;
+    // Down for unread mail leaving INBOX, up for unread mail dropped into it (inboxBadge.js).
+    const moveDelta = new Map(msgs.map(msg => [msg.id, inboxMoveDelta(msg, targetFolder)]));
     msgs.forEach(msg => {
       state.removeMessage(msg.id);
-      if (!msg.is_read) state.decrementUnread(msg.account_id, 1, { undoable: true });
+      state.adjustUnread(msg.account_id, moveDelta.get(msg.id), { undoable: true });
     });
     let undone = false;
     const timer = holdUndoable(async () => {
@@ -399,7 +412,7 @@ export default function Sidebar() {
         const s = useStore.getState();
         if (failedMsgs.length > 0) {
           s.restoreMessages(failedMsgs);
-          failedMsgs.forEach(m => { if (!m.is_read) s.incrementUnread(m.account_id); });
+          failedMsgs.forEach(m => s.adjustUnread(m.account_id, -moveDelta.get(m.id)));
           s.addNotification({ title: t('messageList.bulkMoved.failTitle'), body: t('messageList.bulkMoved.failBody', { count: failedIds.length }) });
         } else {
           s.recordRecentFolder({ accountId: msgs[0].account_id, path: targetFolder });
@@ -407,7 +420,7 @@ export default function Sidebar() {
       } catch {
         const s = useStore.getState();
         s.restoreMessages(msgs);
-        msgs.forEach(m => { if (!m.is_read) s.incrementUnread(m.account_id); });
+        msgs.forEach(m => s.adjustUnread(m.account_id, -moveDelta.get(m.id)));
         s.addNotification({ title: t('messageList.bulkMoved.failTitle'), body: t('messageList.bulkMoved.failBody', { count: movedIds.length }) });
       }
     }, UNDO_COMMIT_DELAY_MS);
@@ -420,7 +433,7 @@ export default function Sidebar() {
         undone = true;
         const s = useStore.getState();
         s.restoreMessages(msgs);
-        msgs.forEach(m => { if (!m.is_read) s.incrementUnread(m.account_id); });
+        msgs.forEach(m => s.adjustUnread(m.account_id, -moveDelta.get(m.id)));
       },
     });
   }, [t]);
@@ -725,6 +738,14 @@ export default function Sidebar() {
 
   // ── Folder context menu items ──────────────────────────────────────────────
   const buildFolderMenuItems = (accountId, folderObj) => {
+    // A favorite whose folder no longer exists: removing it is the one thing left to do (#784).
+    if (folderObj.missing) {
+      return [{
+        label: t('sidebar.folderMenu.unfavorite', 'Remove from Favorites'),
+        icon: <svg width="14" height="14" viewBox="0 0 24 24" fill="var(--amber)" stroke="var(--amber)" strokeWidth="1.75"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>,
+        action: () => removeFavoriteFolder({ accountId, path: folderObj.path }),
+      }];
+    }
     const accountForFolder = accounts.find(a => a.id === accountId);
     const isProtected = isProtectedFolder(folderObj, accountForFolder?.folder_mappings);
     const isHidden = (hiddenFolders[accountId] || []).includes(folderObj.path);
@@ -1026,6 +1047,11 @@ export default function Sidebar() {
                 if (!account) return null;
                 const accountFolders = folders[accountId] || [];
                 const folderObj = accountFolders.find(f => f.path === path);
+                // A favorite whose folder is gone (deleted, renamed elsewhere) still gets a menu, with
+                // Remove from Favorites alone: without one it could not be removed at all (#784).
+                // Only once the account's folders are loaded, or every favorite is "gone" at start.
+                const menuFolder = folderObj
+                  || (Array.isArray(folders[accountId]) ? { path, name: label || path, missing: true } : null);
                 const isActive = selectedAccountId === accountId && selectedFolder === path;
                 const favBadge = folderBadge(folderObj, account.folder_mappings, t);
                 const isRenamingThis = renamingFav?.accountId === accountId && renamingFav?.path === path;
@@ -1051,7 +1077,7 @@ export default function Sidebar() {
                     }}
                     onDrop={e => {
                       if (e.dataTransfer.types.includes('application/x-mailflow-message')) {
-                        handleMsgDrop(e, path);
+                        handleMsgDrop(e, accountId, path);
                         return;
                       }
                       e.preventDefault();
@@ -1087,8 +1113,8 @@ export default function Sidebar() {
                         favLongPressTimer.current = null;
                         favTouchStart.current = null;
                         window.getSelection()?.removeAllRanges();
-                        if (folderObj) {
-                          setFolderCtxMenu({ x, y, accountId, folderObj });
+                        if (menuFolder) {
+                          setFolderCtxMenu({ x, y, accountId, folderObj: menuFolder });
                           setAccountCtxMenu(null);
                         }
                       }, 500);
@@ -1122,8 +1148,8 @@ export default function Sidebar() {
                       e.preventDefault();
                       e.stopPropagation();
                       // Desktop right-click only — touch is fully handled above
-                      if (e.pointerType !== 'touch' && folderObj) {
-                        setFolderCtxMenu({ x: e.clientX, y: e.clientY, accountId, folderObj });
+                      if (e.pointerType !== 'touch' && menuFolder) {
+                        setFolderCtxMenu({ x: e.clientX, y: e.clientY, accountId, folderObj: menuFolder });
                         setAccountCtxMenu(null);
                       }
                     }}
@@ -1512,7 +1538,7 @@ export default function Sidebar() {
                         }}
                         onDrop={event => {
                           if (handleFolderOrderDrop(event, folder.path)) return;
-                          handleMsgDrop(event, folder.path);
+                          handleMsgDrop(event, account.id, folder.path);
                         }}
                       >
                         {canReorder ? (
