@@ -39,9 +39,14 @@ folders, no curl or web fetches, never read a `.env`, never call docker or npm y
   `git worktree list`, `git push origin upstream/main:refs/heads/main`,
   `git tag v<base>-archive.<N> origin/feat/archive-by-year`, `git push origin v<base>-archive.<N>`,
   `cp /home/jlk/Projects/mailflow/mise.toml /home/jlk/Projects/mailflow/.sync-worktree/mise.toml`,
-  `git show origin/fork-tooling:<path>`.
-- `cd /home/jlk/Projects/mailflow/.sync-worktree` and `cd /home/jlk/Projects/mailflow`, one per
-  call, never chained.
+  `git show origin/fork-tooling:<path>`, `git worktree add .skill-worktree origin/fork-tooling`,
+  `git worktree remove .skill-worktree --force`.
+- `cd /home/jlk/Projects/mailflow/.sync-worktree`, `cd /home/jlk/Projects/mailflow/.skill-worktree`
+  and `cd /home/jlk/Projects/mailflow`, one per call, never chained.
+- In `.skill-worktree`: `git switch -c tooling/skill-feedback-<YYYY-MM-DD>`,
+  `git switch tooling/skill-feedback-<date>`, `git add -f .claude/skills/syncing-upstream/SKILL.md`,
+  `git commit …`, `git push -u origin tooling/skill-feedback-<date>`,
+  `git push origin tooling/skill-feedback-<date>`.
 - In the worktree: `git status`, `git log …`, `git diff …`, `git show …`, `git merge-base …`,
   `git rev-parse …`, `git tag -l …`, `git tag --contains …`,
   `git switch --detach origin/feat/archive-by-year`, `git switch -c sync/<name>`,
@@ -53,22 +58,39 @@ folders, no curl or web fetches, never read a `.env`, never call docker or npm y
   `gh pr edit <n> -R janlucaklees/mailflow …`, `gh run list -R janlucaklees/mailflow …`,
   `gh run watch <id> -R janlucaklees/mailflow --exit-status`, and for upstream information only
   `gh api repos/maathimself/mailflow/…` (releases, commits, pulls).
-- Read and Edit only inside `/home/jlk/Projects/mailflow/.sync-worktree/`; Read in
-  `/home/jlk/Projects/mailflow-notes/`.
+- Read and Edit only inside `/home/jlk/Projects/mailflow/.sync-worktree/` and
+  `/home/jlk/Projects/mailflow/.skill-worktree/`; Read in `/home/jlk/Projects/mailflow-notes/`.
 
 ## When a command fails
 
 Do not check the commands in advance. Only when a listed command fails because something it
 relies on moved (an upstream API path, a mise task, a workflow name), find what replaced it, but
-**do not use the replacement in this run**: stop that step and put the old command, the error and
-the proposed replacement (command and allowlist rule) at the top of the report and of any PR
-body. JLK adds it here and to the allowlist. Everything that does not depend on the failed step
-still runs.
+**do not use the replacement in this run**: stop that step and record the old command, the error
+and the proposed replacement as skill feedback (below). Everything that does not depend on the
+failed step still runs.
+
+## Skill feedback
+
+Anything this run learned that should change this skill is skill feedback: a failed command and
+its replacement, a step that was unclear or wrong, a rule that did not fit what happened. Only
+concrete changes, no impressions.
+
+- Every report ends with a section `Skill feedback`: one line per change, or `None.`
+- When there is any, step 7 opens **one separate PR** that makes those changes to this file,
+  apart from the sync PR so JLK can merge updates and skill changes independently: worktree
+  `.skill-worktree` from `origin/fork-tooling`, branch `tooling/skill-feedback-<YYYY-MM-DD>`,
+  base `fork-tooling`, title `docs: syncing-upstream feedback <YYYY-MM-DD>`. The PR body's
+  `## For you` names each change and what in this run caused it. If an open PR on a
+  `tooling/skill-feedback-*` branch exists, add to that one instead.
+- A change to the command list changes the allowlist block at the end of this file in the same
+  PR, and the PR's `## For you` then says: after merging, copy the block into
+  `/home/jlk/Projects/mailflow/.claude/settings.local.json`. The run never writes that file.
+- The feedback PR changes only this skill, never the run's own behaviour in the same run.
 
 ## Rules
 
-- Never work in the clone's own working tree; all work happens in `.sync-worktree`. Remove it at
-  the end, also when a step failed.
+- Never work in the clone's own working tree; all work happens in `.sync-worktree` (and
+  `.skill-worktree` for skill feedback). Remove both at the end, also when a step failed.
 - Never push to `feat/archive-by-year`, `fork-tooling` or a tag that exists; never merge a PR,
   never enable auto-merge, never open anything against `maathimself/mailflow`.
 - Everything this skill writes is in English: commits, PR texts, the report. Every PR body starts with a short section
@@ -176,10 +198,12 @@ seamlessly into upstream's implementation.
 
 ### 7. Clean up and report
 
-`cd /home/jlk/Projects/mailflow`, `git worktree remove .sync-worktree --force`. Final message in
-English, short: what was tagged and whether its image published, whether `main` moved,
-the sync PR link and state (regular or draft and why), any replaced feature and its removal PR, any
-failed command with its proposed replacement, anything blocked.
+If there is skill feedback, open or update its PR (section "Skill feedback"). Then
+`cd /home/jlk/Projects/mailflow`, `git worktree remove .sync-worktree --force` and, if created,
+`git worktree remove .skill-worktree --force`. Final message in English, short: what was tagged
+and whether its image published, whether `main` moved, the sync PR link and state (regular or
+draft and why), any replaced feature and its removal PR, anything blocked, and the section
+`Skill feedback` with the link to its PR.
 
 ## The allowlist
 
@@ -195,6 +219,14 @@ together.
       "Bash(git worktree add .sync-worktree *)",
       "Bash(git worktree remove .sync-worktree*)",
       "Bash(git worktree list)",
+      "Bash(git worktree add .skill-worktree origin/fork-tooling)",
+      "Bash(git worktree remove .skill-worktree*)",
+      "Bash(cd /home/jlk/Projects/mailflow/.skill-worktree)",
+      "Bash(git switch -c tooling/skill-feedback-*)",
+      "Bash(git switch tooling/skill-feedback-*)",
+      "Bash(git add -f .claude/skills/syncing-upstream/SKILL.md)",
+      "Bash(git push -u origin tooling/skill-feedback-*)",
+      "Bash(git push origin tooling/skill-feedback-*)",
       "Bash(git show origin/fork-tooling:*)",
       "Bash(cd /home/jlk/Projects/mailflow/.sync-worktree)",
       "Bash(cd /home/jlk/Projects/mailflow)",
@@ -231,6 +263,8 @@ together.
       "Bash(gh api repos/maathimself/mailflow/*)",
       "Read(//home/jlk/Projects/mailflow/.sync-worktree/**)",
       "Edit(//home/jlk/Projects/mailflow/.sync-worktree/**)",
+      "Read(//home/jlk/Projects/mailflow/.skill-worktree/**)",
+      "Edit(//home/jlk/Projects/mailflow/.skill-worktree/**)",
       "Read(//home/jlk/Projects/mailflow-notes/**)"
     ],
     "deny": [
