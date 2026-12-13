@@ -125,7 +125,8 @@ adaptations go into the body below it, not into `## For you`.
 ### 1. Tag what JLK merged
 
 Find the newest tag matching `v*-archive.*` (version order). If `origin/main` holds commits that
-tag does not:
+tag does not, and they change anything outside this tooling (`.claude/`, `mise.toml`; check with
+`git diff --stat <tag> origin/main`), since a tooling-only change builds the same image:
 
 - base = `version` in `backend/package.json` at `origin/main`; N = 1 + the highest N among
   existing `v<base>-archive.*` tags, else 1.
@@ -136,7 +137,7 @@ tag does not:
   `gh run watch <id> -R janlucaklees/mailflow --exit-status`. Report whether it published. A tag
   is never deleted or moved, even a failed one: a fix gets the next N.
 
-Nothing new → skip.
+Nothing new, or only tooling → skip.
 
 ### 2. Anything new upstream?
 
