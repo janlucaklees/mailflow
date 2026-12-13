@@ -71,8 +71,8 @@ still runs.
   the end, also when a step failed.
 - Never push to `feat/archive-by-year`, `fork-tooling` or a tag that exists; never merge a PR,
   never enable auto-merge, never open anything against `maathimself/mailflow`.
-- Commits and PR texts in English. Every PR body starts with a short German section
-  `## Für dich` (du-form): what JLK has to look at. Commit messages end with
+- Everything this skill writes is in English: commits, PR texts, the report. Every PR body starts with a short section
+  `## For you`: what JLK has to look at. Commit messages end with
   `Co-Authored-By: Claude <noreply@anthropic.com>`; PR bodies end with
   `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
 
@@ -139,11 +139,11 @@ seamlessly into upstream's implementation.
   upstream's form: per-account settings, folder mappings, rule and GTD targets, anything his
   feature wrote. Every value is mapped; a value with no upstream equivalent is named, never dropped
   silently. Old columns or tables are dropped only in a migration that copied their data first.
-- Its `## Für dich` leads with: which feature upstream replaced (upstream commit/PR links), what
+- Its `## For you` leads with: which feature upstream replaced (upstream commit/PR links), what
   upstream does differently, the exact old → new mapping of every setting, and what behaves
   differently afterwards.
 - No faithful migration possible, or upstream covers only part of the feature → no removal PR.
-  The finding goes into the sync PR's `## Für dich`, and JLK's implementation stays.
+  The finding goes into the sync PR's `## For you`, and JLK's implementation stays.
 
 ### 6. Check and open the PR(s)
 
@@ -151,8 +151,8 @@ seamlessly into upstream's implementation.
 
 - Sync PR, base `feat/archive-by-year`, title `chore: merge upstream <upstream version>`. Regular
   PR when the check is green and every conflict was resolved with confidence; otherwise a draft
-  whose `## Für dich` leads with the reason.
-- Body: `## Für dich` (what came in, in one or two lines; every conflict and its resolution; any
+  whose `## For you` leads with the reason.
+- Body: `## For you` (what came in, in one or two lines; every conflict and its resolution; any
   replaced feature and its removal PR; anything JLK must decide), then the upstream versions
   covered and the upstream commits/PRs merged.
 - `git push -u origin <branch>`, network errors retried up to 4 times.
@@ -160,7 +160,7 @@ seamlessly into upstream's implementation.
 ### 7. Clean up and report
 
 `cd /home/jlk/Projects/mailflow`, `git worktree remove .sync-worktree --force`. Final message in
-German, du-form, short: what was tagged and whether its image published, whether `main` moved,
+English, short: what was tagged and whether its image published, whether `main` moved,
 the sync PR link and state (regular or draft and why), any replaced feature and its removal PR, any
 failed command with its proposed replacement, anything blocked.
 
