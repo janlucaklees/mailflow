@@ -31,16 +31,15 @@
       "Bash(git push origin sync/*)",
       "Bash(git push -u origin tooling/skill-feedback-*)",
       "Bash(git push origin tooling/skill-feedback-*)",
-      "Bash(mise trust)",
-      "Bash(mise run install)",
-      "Bash(mise run check)",
-      "Bash(mise run db-down)",
       "Bash(gh pr list -R janlucaklees/mailflow *)",
       "Bash(gh pr view * -R janlucaklees/mailflow*)",
       "Bash(gh pr create -R janlucaklees/mailflow *)",
       "Bash(gh pr edit * -R janlucaklees/mailflow *)",
       "Bash(gh run list -R janlucaklees/mailflow *)",
       "Bash(gh run watch * -R janlucaklees/mailflow --exit-status)",
+      "Bash(gh run view * -R janlucaklees/mailflow --log-failed)",
+      "Bash(gh pr checks * -R janlucaklees/mailflow --watch)",
+      "Bash(gh pr ready * -R janlucaklees/mailflow)",
       "Bash(gh api repos/maathimself/mailflow/*)",
       "Read(//home/jlk/Projects/mailflow/.sync-worktree/**)",
       "Edit(//home/jlk/Projects/mailflow/.sync-worktree/**)",
@@ -69,7 +68,8 @@
       "Bash(gh pr merge*)",
       "Bash(gh * -R maathimself/*)",
       "Bash(gh repo *)",
-      "Bash(gh release *)"
+      "Bash(gh release *)",
+      "Bash(mise *)"
     ]
   }
 }
