@@ -76,6 +76,23 @@ still runs.
   `Co-Authored-By: Claude <noreply@anthropic.com>`; PR bodies end with
   `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
 
+## Does JLK need to act?
+
+The one question that decides how a change is delivered. Everything the agent can do by itself is
+ordinary work and goes into the normal sync PR, even when it is technically breaking: a conflict
+resolved with confidence, an adapted call site, a renamed setting carried along, a migration
+upstream ships itself. JLK is only called in when he has to do or decide something:
+
+- removing one of his own changes, which always comes with a migration of his data (step 5);
+- a conflict you cannot resolve with confidence;
+- a red check;
+- a feature decision: upstream changes or drops behaviour his changes or his use rely on;
+- a step with no way back that the merge does not already cover.
+
+`## For you` lists exactly these cases, one line each. When there are none it says
+`Nothing to do: merge when you like.` and nothing else; resolved conflicts and mechanical
+adaptations go into the body below it, not into `## For you`.
+
 ## Steps
 
 ### 0. Prepare
@@ -149,12 +166,12 @@ seamlessly into upstream's implementation.
 
 `mise run install`, `mise run check`, `mise run db-down` on each branch.
 
-- Sync PR, base `feat/archive-by-year`, title `chore: merge upstream <upstream version>`. Regular
-  PR when the check is green and every conflict was resolved with confidence; otherwise a draft
-  whose `## For you` leads with the reason.
-- Body: `## For you` (what came in, in one or two lines; every conflict and its resolution; any
-  replaced feature and its removal PR; anything JLK must decide), then the upstream versions
-  covered and the upstream commits/PRs merged.
+- Sync PR, base `feat/archive-by-year`, title `chore: merge upstream <upstream version>`. A
+  regular PR unless the check is red or a conflict is unsure; then a draft whose `## For you` leads
+  with the reason.
+- Body: `## For you` (only the cases of "Does JLK need to act?", with the link to any removal PR),
+  then what came in from upstream in one or two lines, every conflict and how it was resolved,
+  every mechanical adaptation, the upstream versions covered and the upstream commits/PRs merged.
 - `git push -u origin <branch>`, network errors retried up to 4 times.
 
 ### 7. Clean up and report
