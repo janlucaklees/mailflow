@@ -23,7 +23,7 @@ opens PRs there unattended, and that **his merge into `main` is his approval to 
 | JLK's changes | `git log --no-merges upstream/main..origin/main`, minus this tooling (`.claude/`, `mise.toml`)                                               |
 | this skill    | `.claude/skills/syncing-upstream/SKILL.md` on `main`; the run always reads it from `origin/main`                                             |
 | allowlist     | `.claude/settings.json` on `main`; it applies to every Claude session in the clone, so it changes only through a reviewed PR                  |
-| checks        | `mise` tasks in `mise.toml`; everything runs in Docker (node:22, postgres:16-alpine)                                                          |
+| checks        | GitHub CI (`ci.yml`, on every PR to `main` and every push to `main`) is the only check this skill uses; it never runs `mise` checks locally  |
 | images        | a tag `v<upstream version>-archive.<N>` makes `publish.yml` build `ghcr.io/janlucaklees/mailflow-{backend,frontend}:<version>-archive.<N>`     |
 | design notes  | `/home/jlk/Projects/mailflow-notes/`, read only, never copied into the fork                                                                   |
 
@@ -32,8 +32,8 @@ Upstream comes in by **merge**, never rebase. Nothing is ever force-pushed.
 ## Only these commands
 
 `.claude/settings.json` permits exactly these; anything else stops a scheduled run. No helper
-scripts, no temp folders, no curl or web fetches, never read a `.env`, never call docker or npm
-yourself.
+scripts, no temp folders, no pipes or output filtering (`| grep`, `| tail`, redirects), no curl or
+web fetches, never read a `.env`, never call docker, npm or `mise` yourself: checks are GitHub's.
 
 - In `/home/jlk/Projects/mailflow`: `git fetch --multiple --tags origin upstream`,
   `git worktree add .sync-worktree origin/main`, `git worktree add .skill-worktree origin/main`,
@@ -45,16 +45,17 @@ yourself.
 - In `.sync-worktree`: `git status`, `git log …`, `git diff …`, `git show …`, `git merge-base …`,
   `git rev-parse …`, `git tag -l …`, `git tag --contains …`, `git switch -c sync/<name>`,
   `git switch sync/<name>`, `git merge upstream/main …`, `git add …`, `git commit …`,
-  `git push -u origin sync/<name>`, `git push origin sync/<name>`, `mise trust`,
-  `mise run install`, `mise run check`, `mise run db-down`.
+  `git push -u origin sync/<name>`, `git push origin sync/<name>`.
 - In `.skill-worktree`: `git switch -c tooling/skill-feedback-<YYYY-MM-DD>`,
   `git switch tooling/skill-feedback-<date>`, `git add .claude/skills/syncing-upstream/SKILL.md`,
   `git add .claude/settings.json`, `git commit …`, `git push -u origin tooling/skill-feedback-<date>`,
   `git push origin tooling/skill-feedback-<date>`.
 - GitHub, always with `-R`: `gh pr list -R janlucaklees/mailflow …`,
   `gh pr view <n> -R janlucaklees/mailflow …`, `gh pr create -R janlucaklees/mailflow …`,
-  `gh pr edit <n> -R janlucaklees/mailflow …`, `gh run list -R janlucaklees/mailflow …`,
-  `gh run watch <id> -R janlucaklees/mailflow --exit-status`, and for upstream information only
+  `gh pr edit <n> -R janlucaklees/mailflow …`, `gh pr ready <n> -R janlucaklees/mailflow`,
+  `gh pr checks <n> -R janlucaklees/mailflow --watch`, `gh run list -R janlucaklees/mailflow …`,
+  `gh run watch <id> -R janlucaklees/mailflow --exit-status`,
+  `gh run view <id> -R janlucaklees/mailflow --log-failed`, and for upstream information only
   `gh api repos/maathimself/mailflow/…` (releases, commits, pulls).
 - Read and Edit only inside `/home/jlk/Projects/mailflow/.sync-worktree/` and
   `/home/jlk/Projects/mailflow/.skill-worktree/`; Read in `/home/jlk/Projects/mailflow-notes/`.
@@ -62,7 +63,7 @@ yourself.
 ## When a command fails
 
 Do not check the commands in advance. Only when a listed command fails because something it
-relies on moved (an upstream API path, a mise task, a workflow name), find what replaced it, but
+relies on moved (an upstream API path, a CI workflow or job name), find what replaced it, but
 **do not use the replacement in this run**: stop that step and record the old command, the error
 and the proposed replacement as skill feedback (below). Everything that does not depend on the
 failed step still runs.
@@ -119,8 +120,7 @@ adaptations go into the body below it, not into `## For you`.
 ### 0. Prepare
 
 `git fetch --multiple --tags origin upstream`. A leftover `.sync-worktree` or `.skill-worktree` in
-`git worktree list` is removed. `git worktree add .sync-worktree origin/main`, `cd` into it,
-`mise trust`.
+`git worktree list` is removed. `git worktree add .sync-worktree origin/main`, `cd` into it.
 
 ### 1. Tag what JLK merged
 
@@ -130,8 +130,10 @@ tag does not, and they change anything outside this tooling (`.claude/`, `mise.t
 
 - base = `version` in `backend/package.json` at `origin/main`; N = 1 + the highest N among
   existing `v<base>-archive.*` tags, else 1.
-- In the worktree (it is at that commit): `mise run install`, `mise run check`,
-  `mise run db-down`. Red → no tag, report why.
+- CI for that commit: `gh run list -R janlucaklees/mailflow --workflow ci.yml --commit <sha of
+  origin/main> --json databaseId,status,conclusion`; still running → `gh run watch <id> …`. Not
+  `success`, or no run at all → no tag; report why (`gh run view <id> … --log-failed` for the
+  failing step).
 - Green → tag and push it from `/home/jlk/Projects/mailflow`, then
   `gh run list -R janlucaklees/mailflow --workflow publish.yml --limit 3` and
   `gh run watch <id> -R janlucaklees/mailflow --exit-status`. Report whether it published. A tag
@@ -181,14 +183,19 @@ seamlessly into upstream's implementation.
 
 ### 5. Check and open the PR(s)
 
-`mise run install`, `mise run check`, `mise run db-down` on each branch.
+Push each branch (`git push -u origin <branch>`, network errors retried up to 4 times) and open
+its PR **as a draft**; GitHub's CI then runs the checks. Wait for them with
+`gh pr checks <n> -R janlucaklees/mailflow --watch`; on a failure read only the failing step with
+`gh run view <id> -R janlucaklees/mailflow --log-failed`.
 
-- Sync PR, base `main`, title `chore: merge upstream <upstream version>`. A regular PR unless the
-  check is red or a conflict is unsure; then a draft whose `## For you` leads with the reason.
+- Sync PR, base `main`, title `chore: merge upstream <upstream version>`. CI green and every
+  conflict resolved with confidence → `gh pr ready <n> -R janlucaklees/mailflow`, a regular PR.
+  Otherwise it stays a draft whose `## For you` leads with the reason (the failing check, the
+  unsure conflict). A removal PR (step 4) always stays a draft; its body states its CI result.
 - Body: `## For you` (only the cases of "Does JLK need to act?", with the link to any removal PR),
   then what came in from upstream in one or two lines, every conflict and how it was resolved,
-  every mechanical adaptation, the upstream versions covered and the upstream commits/PRs merged.
-- `git push -u origin <branch>`, network errors retried up to 4 times.
+  every mechanical adaptation, the CI result, the upstream versions covered and the upstream
+  commits/PRs merged.
 
 ### 6. Clean up and report
 
