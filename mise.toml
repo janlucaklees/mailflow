@@ -1,0 +1,91 @@
+# This fork's own tooling -- not part of upstream MailFlow. Every task mirrors a step of
+# .github/workflows/ci.yml and runs it in a node:22 container (Debian, like the ubuntu runner);
+# nothing is installed on the host.
+#
+#     mise trust        # once per clone
+#     mise run install  # npm ci on both sides
+#     mise run check    # everything CI runs, with the throwaway Postgres for the DB suites
+
+[env]
+NODE_IMAGE = "node:22"
+PG_IMAGE = "postgres:16-alpine"
+PG_NAME = "mailflow-test-pg"
+NET = "mailflow-dev"
+# Runs as the invoking user, so node_modules and dist stay owned by them.
+NODE = "docker run --rm --network mailflow-dev --user {{ exec(command='id -u') }}:{{ exec(command='id -g') }} -e HOME=/tmp -e npm_config_cache=/tmp/.npm -v {{ config_root }}:/repo"
+TEST_DB_URL = "postgres://postgres:postgres@mailflow-test-pg:5432/mailflow_test"
+
+[tasks.net]
+description = "Create the docker network the containers share (idempotent)"
+run = "docker network inspect $NET >/dev/null 2>&1 || docker network create $NET >/dev/null"
+
+[tasks.install]
+description = "npm ci in backend and frontend"
+depends = ["net"]
+run = [
+  "$NODE -w /repo/backend $NODE_IMAGE npm ci",
+  "$NODE -w /repo/frontend $NODE_IMAGE npm ci",
+]
+
+[tasks.db-up]
+description = "Start the disposable Postgres the *.postgres.test.js suites need (idempotent)"
+depends = ["net"]
+run = [
+  "docker inspect $PG_NAME >/dev/null 2>&1 || docker run -d --rm --name $PG_NAME --network $NET -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=mailflow_test --tmpfs /var/lib/postgresql/data $PG_IMAGE -c fsync=off -c synchronous_commit=off -c full_page_writes=off >/dev/null",
+  "until docker exec $PG_NAME pg_isready -U postgres >/dev/null 2>&1; do sleep 1; done",
+]
+
+[tasks.db-down]
+description = "Stop and remove the disposable Postgres"
+run = "docker rm -f $PG_NAME >/dev/null 2>&1 || true"
+
+[tasks.lint]
+description = "Both eslint runs, the plugin boundary and the backend syntax check"
+depends = ["net"]
+run = [
+  "$NODE -w /repo/backend $NODE_IMAGE npm run lint",
+  "$NODE -w /repo/backend $NODE_IMAGE npm run lint:plugins",
+  "$NODE -w /repo/backend $NODE_IMAGE node --check src/index.js",
+  "$NODE -w /repo/frontend $NODE_IMAGE npm run lint",
+]
+
+[tasks.test-backend]
+description = "Backend vitest against the disposable Postgres; extra args go to vitest (a file, -t name)"
+depends = ["db-up"]
+run = "$NODE -w /repo/backend -e MAILFLOW_TEST_DATABASE_URL=$TEST_DB_URL $NODE_IMAGE npx vitest run"
+
+[tasks.test-frontend]
+description = "Frontend node --test; extra args go to node --test (a file)"
+depends = ["net"]
+run = "$NODE -w /repo/frontend $NODE_IMAGE node --test"
+
+[tasks.build]
+description = "Frontend vite build"
+depends = ["net"]
+run = "$NODE -w /repo/frontend $NODE_IMAGE npm run build"
+
+[tasks.audit]
+description = "npm audit --omit=dev --audit-level=high on both sides"
+depends = ["net"]
+run = [
+  "$NODE -w /repo/backend $NODE_IMAGE npm audit --omit=dev --audit-level=high",
+  "$NODE -w /repo/frontend $NODE_IMAGE npm audit --omit=dev --audit-level=high",
+]
+
+[tasks.check]
+description = "Everything CI runs, in CI's order"
+run = [
+  "mise run lint",
+  "mise run test-backend",
+  "mise run build",
+  "mise run test-frontend",
+  "mise run audit",
+]
+
+[tasks.app-up]
+description = "Build and start the whole app from this checkout on https://localhost:8443, plus a GreenMail IMAP server (imap:3143)"
+run = "docker compose up -d --build --wait"
+
+[tasks.app-down]
+description = "Stop the local app; add -v to drop its database"
+run = "docker compose down"
