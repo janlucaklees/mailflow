@@ -934,6 +934,13 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
     if (!showMovePicker) setMoveSearch('');
   }, [showMovePicker]);
 
+  useEffect(() => {
+    if (!showMovePicker) return;
+    const onKey = e => { if (e.key === 'Escape') setShowMovePicker(false); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [showMovePicker]);
+
   const movePluginSections = usePluginCollected('move-picker-sections', {
     account, messages: message ? [message] : [], currentFolder: message?.folder,
     onClose: () => setShowMovePicker(false), t,
@@ -1493,7 +1500,9 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
           {/* Desktop dropdown */}
           {showMovePicker && !isMobile && (<>
             <div onClick={() => setShowMovePicker(false)} aria-hidden style={{ position: 'fixed', inset: 0, zIndex: 199 }} />
-            <div ref={movePickerRef} onKeyDown={e => pickerKeyDown(e, movePickerRef.current, { onType: ch => setMoveSearch(q => q + ch) })} style={{
+            {/* role="dialog": list first, MailApp's Escape leaves an open dialog alone, so Escape
+                closes this picker instead of also closing the message under it. */}
+            <div ref={movePickerRef} role="dialog" aria-label={t('contextMenu.moveToFolder')} onKeyDown={e => pickerKeyDown(e, movePickerRef.current, { onType: ch => setMoveSearch(q => q + ch) })} style={{
               position: 'absolute', top: 'calc(100% + 4px)', left: 0,
               background: 'var(--bg-elevated)', border: '1px solid var(--border)',
               borderRadius: 8, boxShadow: 'var(--shadow-popover)',
@@ -1658,22 +1667,24 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
             <div style={{ flex: 1, minWidth: 0 }}>
               {isMobile ? (
                 <>
-                  <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {/* The sender rows wrap, breaking inside a long address if they must, so the
+                      whole name and address show on a narrow screen (#882). */}
+                  <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)', overflowWrap: 'anywhere' }}>
                     {message.from_name || message.from_email}
                   </div>
                   {message.from_name && (
-                    <div style={{ fontSize: 12, color: 'var(--text-tertiary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <div style={{ fontSize: 12, color: 'var(--text-tertiary)', overflowWrap: 'anywhere' }}>
                       {message.from_email}
                     </div>
                   )}
                   {body?.senderEmail && (
-                    <div style={{ fontSize: 12, color: 'var(--text-tertiary)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <div style={{ fontSize: 12, color: 'var(--text-tertiary)', marginTop: 2, overflowWrap: 'anywhere' }}>
                       <span>{t('message.via')} </span>
                       <span style={{ color: 'var(--text-secondary)' }}>{body.senderName ? `${body.senderName} <${body.senderEmail}>` : body.senderEmail}</span>
                     </div>
                   )}
                   {body?.forwardedFromEmail && (
-                    <div style={{ fontSize: 12, color: 'var(--text-tertiary)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <div style={{ fontSize: 12, color: 'var(--text-tertiary)', marginTop: 2, overflowWrap: 'anywhere' }}>
                       <span>{t('message.forwardedFrom', { service: body.forwardedVia })} </span>
                       <span style={{ color: 'var(--text-secondary)' }}>{body.forwardedFromName ? `${body.forwardedFromName} <${body.forwardedFromEmail}>` : body.forwardedFromEmail}</span>
                     </div>
@@ -2064,7 +2075,7 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
               backdropFilter: 'blur(4px)', WebkitBackdropFilter: 'blur(4px)',
             }}
           />
-          <div style={{
+          <div role="dialog" aria-label={t('contextMenu.moveToFolder')} style={{
             position: 'fixed', left: 0, right: 0, bottom: 0,
             zIndex: 3001,
             background: 'var(--bg-secondary)',
