@@ -66,6 +66,10 @@ public class MailFlowNativePlugin extends Plugin {
     private static final String TAG = "MailFlowUpdater";
     private static final String CHANNEL_NEW_MAIL = "mailflow_new_mail";
     private static final String CHANNEL_UPDATES = "mailflow_updates";
+    private static final String CHANNEL_CONNECTION = "mailflow_connection";
+    // Tagged, so the id cannot collide with the random new-mail ids or 1002.
+    private static final String TAG_CLIENT_CERT_MISSING = "client_certificate_missing";
+    private static final int ID_CLIENT_CERT_MISSING = 1004;
     private static final String PREFS_NAME = "mailflow-native";
     private static final String PREF_HOST = "host";
     private static final String PREF_INTENT_SECRET = "intent_secret";
@@ -97,8 +101,18 @@ public class MailFlowNativePlugin extends Plugin {
     public void load() {
         instance = this;
         createNotificationChannel(getContext());
+        if (!BuildConfig.SELF_UPDATE) return;
         restoreDownloadedUpdateState();
         checkForUpdatesInBackground(false, null);
+    }
+
+    // The Google Play build is updated by Play and must not fetch or install APKs itself.
+    private static JSObject storeManagedUpdateResult() {
+        JSObject result = new JSObject();
+        result.put("updateAvailable", false);
+        result.put("installed", false);
+        result.put("reason", "store-managed");
+        return result;
     }
 
     @PluginMethod
@@ -204,6 +218,10 @@ public class MailFlowNativePlugin extends Plugin {
 
     @PluginMethod
     public void checkForUpdates(PluginCall call) {
+        if (!BuildConfig.SELF_UPDATE) {
+            call.resolve(storeManagedUpdateResult());
+            return;
+        }
         checkForUpdatesInBackground(Boolean.TRUE.equals(call.getBoolean("verbose")), call);
     }
 
@@ -280,12 +298,20 @@ public class MailFlowNativePlugin extends Plugin {
 
     @PluginMethod
     public void installDownloadedUpdate(PluginCall call) {
+        if (!BuildConfig.SELF_UPDATE) {
+            call.resolve(storeManagedUpdateResult());
+            return;
+        }
         JSObject result = showUpdateReadyDialog();
         call.resolve(result);
     }
 
     @PluginMethod
     public void openDownloadedUpdate(PluginCall call) {
+        if (!BuildConfig.SELF_UPDATE) {
+            call.resolve(storeManagedUpdateResult());
+            return;
+        }
         JSObject result = showUpdateReadyDialog();
         call.resolve(result);
     }
@@ -403,6 +429,40 @@ public class MailFlowNativePlugin extends Plugin {
         try {
             NotificationManagerCompat.from(context).notify(notificationId, builder.build());
         } catch (SecurityException ignored) {}
+    }
+
+    // Posted from a worker, which can run before the plugin has loaded in this process, so the
+    // channel is ensured here. The caller sets its flag whether or not this can post.
+    static void postClientCertificateMissingNotification(Context context) {
+        if (!hasNotificationPermission(context)) return;
+        createNotificationChannel(context);
+
+        Intent openIntent = new Intent(context, MainActivity.class);
+        openIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent openPendingIntent = PendingIntent.getActivity(
+            context,
+            ID_CLIENT_CERT_MISSING,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+
+        String body = "The client certificate for your MailFlow server is missing. Open MailFlow to choose one.";
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_CONNECTION)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("MailFlow can't reach your server")
+            .setContentText(body)
+            .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(openPendingIntent)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT);
+
+        try {
+            NotificationManagerCompat.from(context).notify(TAG_CLIENT_CERT_MISSING, ID_CLIENT_CERT_MISSING, builder.build());
+        } catch (SecurityException ignored) {}
+    }
+
+    static void cancelClientCertificateMissingNotification(Context context) {
+        NotificationManagerCompat.from(context).cancel(TAG_CLIENT_CERT_MISSING, ID_CLIENT_CERT_MISSING);
     }
 
     private static PendingIntent messageActionPendingIntent(Context context, int notificationId, String action, String messageId, String accountId, String folder, JSObject message) {
@@ -557,7 +617,8 @@ public class MailFlowNativePlugin extends Plugin {
             + "begin:function(a){return nativeCall('downloadBegin',a,null);},"
             + "chunk:function(a){return nativeCall('downloadChunk',a,null);},"
             + "finish:function(a){return nativeCall('downloadFinish',a,null);},"
-            + "cancel:function(a){return nativeCall('downloadCancel',a,null);}};}"
+            + "cancel:function(a){return nativeCall('downloadCancel',a,null);},"
+            + "print:function(a){return nativeCall('downloadPrint',a,null);}};}"
             + "window.mailflowNative.notifications=window.mailflowNative.notifications||{};"
             + "window.mailflowNative.notifications.showNewMail=function(notification){return nativeCall('showNewMail',notification||{},null).then(function(result){return result||call('showNewMail',notification||{});});};"
             + "window.mailflowNative.notifications.checkPermission=function(){return call('checkNotificationPermission',{},{}).then(function(result){return result&&result.permission||'default';});};"
@@ -650,13 +711,13 @@ public class MailFlowNativePlugin extends Plugin {
     }
 
     static void installDownloadedUpdateFromIntent() {
-        if (instance != null) {
+        if (BuildConfig.SELF_UPDATE && instance != null) {
             instance.showUpdateReadyDialog();
         }
     }
 
     static void resumePendingUpdateInstall() {
-        if (instance != null) {
+        if (BuildConfig.SELF_UPDATE && instance != null) {
             instance.continuePendingUpdateInstall();
         }
     }
@@ -1245,13 +1306,23 @@ public class MailFlowNativePlugin extends Plugin {
         if (manager != null) {
             manager.createNotificationChannel(channel);
 
-            NotificationChannel updatesChannel = new NotificationChannel(
-                CHANNEL_UPDATES,
-                "Updates",
+            if (BuildConfig.SELF_UPDATE) {
+                NotificationChannel updatesChannel = new NotificationChannel(
+                    CHANNEL_UPDATES,
+                    "Updates",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                );
+                updatesChannel.setDescription("MailFlow app update notifications.");
+                manager.createNotificationChannel(updatesChannel);
+            }
+
+            NotificationChannel connectionChannel = new NotificationChannel(
+                CHANNEL_CONNECTION,
+                "Connection problems",
                 NotificationManager.IMPORTANCE_DEFAULT
             );
-            updatesChannel.setDescription("MailFlow app update notifications.");
-            manager.createNotificationChannel(updatesChannel);
+            connectionChannel.setDescription("Problems reaching your MailFlow server, such as a missing client certificate.");
+            manager.createNotificationChannel(connectionChannel);
         }
     }
 
@@ -1299,6 +1370,7 @@ public class MailFlowNativePlugin extends Plugin {
         if ("downloadChunk".equals(method)) return MailFlowDownloads.chunk(context, args);
         if ("downloadFinish".equals(method)) return MailFlowDownloads.finish(context, args);
         if ("downloadCancel".equals(method)) return MailFlowDownloads.cancel(context, args);
+        if ("downloadPrint".equals(method)) return MailFlowDownloads.print(context, args);
 
         if ("showNewMail".equals(method)) {
             JSONObject notification = args == null ? new JSONObject() : args;

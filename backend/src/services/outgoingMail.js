@@ -6,7 +6,7 @@ import { sanitizeSignature, sanitizeComposeBody, composeHtmlToText } from './ema
 import { embedInlineDataImages } from '../utils/inlineImages.js';
 import { redactEmail } from '../utils/redact.js';
 import { resolveSentFolder } from '../utils/mailUtils.js';
-import { MAILER_ID } from './mailerIdentity.js';
+import { mailerHeader } from './mailerIdentity.js';
 import { generateVCard } from '../utils/vcard.js';
 import { createAccountSmtpTransport } from './smtpTransport.js';
 import { imapManager } from '../index.js';
@@ -15,6 +15,7 @@ import { pluginRegistry } from '../plugins/registry.js';
 import { deleteSentDraft } from './draftCopies.js';
 import { truncateFilename, safeFilename } from '../utils/contentDisposition.js';
 import { SMTP_AUTH_DISABLED, isSmtpAuthDisabled } from './smtpRefusals.js';
+import { splitNameAngleAddr } from './messageParser.js';
 
 // The outgoing message pipeline: validate what the composer sent, resolve the From identity and
 // any forwarded content, build the message, deliver it over SMTP and record it (Sent copy, Sent
@@ -77,8 +78,8 @@ export function sanitizeSmtpError(err) {
 // Extract name and email from an RFC 5322 address string.
 // Handles "Name <email>", "Name<email>", bare "<email>", and bare "email" forms.
 function parseAddress(str) {
-  const m = str.match(/^(.+?)\s*<([^>]+)>\s*$/);
-  if (m) return { name: m[1].trim().replace(/^"|"$/g, '').trim(), email: m[2].trim().toLowerCase() };
+  const m = splitNameAngleAddr(str);
+  if (m) return { name: m[0].trim().replace(/^"|"$/g, '').trim(), email: m[1].trim().toLowerCase() };
   const bare = str.match(/^\s*<([^>]+)>\s*$/);
   if (bare) return { name: '', email: bare[1].trim().toLowerCase() };
   return { name: '', email: str.trim().toLowerCase() };
@@ -402,7 +403,8 @@ export function buildMailOptions(input, identity, forwarded = { attachments: [],
     ? `<${randomBytes(16).toString('hex')}@${domain}>`
     : checkedMessageId(options.messageId);
   const mailOptions = {
-    xMailer: MAILER_ID,
+    // No X-Mailer unless the admin sets one (#877, see mailerIdentity.js).
+    xMailer: mailerHeader(),
     messageId,
     // Set explicitly: left out, nodemailer dates each render on its own, and the Sent copy,
     // rendered before the SMTP round trip, was dated earlier than the copy recipients got.

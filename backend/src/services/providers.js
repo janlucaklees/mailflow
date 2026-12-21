@@ -23,6 +23,9 @@
 // connectStaggerMs:     base gap between successive account connects at startup, to keep the
 //                       initial burst under a provider's per-IP connection rate limit.
 //                       Omitted → 200ms default. See connectStaggerFor(). (#218)
+// freshStatusLogin:     run the folder-status pass on its own fresh login each cycle instead of
+//                       over the shared body pool (#787). Only for a provider whose pooled
+//                       sessions can share a frozen mailbox view.
 export const PROVIDERS = {
   google: {
     // Gmail folders are label memberships; matching Message-IDs are not proof of a move.
@@ -125,6 +128,7 @@ export const PROVIDERS = {
     snippetIndex: false,
     speculativeFetch: false,
     preferFreshBodyFetch: true,
+    freshStatusLogin: true,         // same frozen-view reason: folder counts are not read over the pool
     freshInboxSync: false,          // IDLE push + backstop poll on the persistent connection replaces fresh-login-per-tick
     autoBackfillExistingOnConnect: false,
     // INERT — see the maxSyncIntervalMs note above. This was added to make the tick a light
@@ -225,4 +229,12 @@ export function providerProfile(account) {
   // host name (mail.example.org) is not recognised and stays generic.
   if (/(^|\.)(mxrouting\.net|mxroute\.com)$/.test(host)) return PROVIDERS.mxroute;
   return PROVIDERS.generic;
+}
+
+// Tencent's mail servers (QQ Mail, Tencent Exmail, Foxmail) advertise UIDPLUS, but their UID
+// EXPUNGE has removed a message outside the UID set it was given and left most of the set in place
+// (#911). expungeUids checks every delete on these hosts instead of trusting the command.
+export function untrustedUidExpunge(account) {
+  const host = (account?.imap_host || '').toLowerCase().replace(/\.$/, '');
+  return /(^|\.)(qq\.com|foxmail\.com)$/.test(host);
 }

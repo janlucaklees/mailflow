@@ -1,11 +1,11 @@
 import { notifyMessageRowsDeleted } from './messageRowsDeleted.js';
 import { FolderStatusMonitor, checkpointFolderStatus, STATUS_INTERVAL_MS, STATUS_INTERVAL_CHOICES_S } from './folderStatus.js';
 import { extractImapError } from './imapError.js';
-import { recordUnfetchable, suppressedUids, clearUnfetchable, hasRealGap } from './unfetchableUids.js';
+import { recordUnfetchable, suppressedUids, clearUnfetchable, hasRealGap, UNFETCHABLE_ATTEMPT_THRESHOLD, UNFETCHABLE_RETRY_AFTER_MS } from './unfetchableUids.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { ImapFlow } from 'imapflow';
 import { query } from './db.js';
-import { parseMessage, parseMailboxList, snippetFromBody, detectBulkFromParsedHeaders, ALIAS_FORWARDER_HEADERS, parseHeadersInput, headersToRawString, decodeMimeWords, enrichParsedMetadata, renderCalendarInvite, MAX_HEADER_FIELD } from './messageParser.js';
+import { parseMessage, parseMailboxList, envelopeFromHeaders, snippetFromBody, detectBulkFromParsedHeaders, ALIAS_FORWARDER_HEADERS, parseHeadersInput, headersToRawString, decodeMimeWords, enrichParsedMetadata, renderCalendarInvite, MAX_HEADER_FIELD } from './messageParser.js';
 import { capHeaderField, capSubject } from './headerField.js';
 import { headerIds, searchReplyDraftUids, draftFolderPaths } from './replyDraftLookup.js';
 import { classifyMessage, loadSocialDomains, getGlobalCategorizationEnabled } from './categorizer.js';
@@ -32,8 +32,8 @@ import { mimeToExtension, standardImageType, rasterImageTypeOfName, sniffImageTy
 import { truncateFilename } from '../utils/contentDisposition.js';
 import { BLOCK, WARN } from './attachmentExtensions.js';
 import { randomBytes, randomUUID } from 'crypto';
-import { PROVIDERS, providerProfile } from './providers.js';
-export { PROVIDERS, providerProfile };
+import { PROVIDERS, providerProfile, untrustedUidExpunge } from './providers.js';
+export { PROVIDERS, providerProfile, untrustedUidExpunge };
 
 
 // Shorthand for log lines — keeps domain visible while masking the local part.
@@ -119,6 +119,7 @@ async function connectImapClient(account, resolved, cfgOpts, timeoutMs, label) {
   let sawRefusal = false; // a provider refusal ('Connection not available' etc.) fired mid-attempt
   const attempt = async (res, tag) => {
     const client = new ImapFlow(makeClientCfg(account, res, cfgOpts));
+    if (untrustedUidExpunge(account)) client.mfUntrustedUidExpunge = true;
     // Set immediately before we deliberately tear this client down, so the 'error' the
     // close itself emits is not reported as a failure. Abandoning a stalled attempt is the
     // recovery path (#382), not a fault: logging it as `IMAP error … Connection not
@@ -134,6 +135,14 @@ async function connectImapClient(account, resolved, cfgOpts, timeoutMs, label) {
       // 'Command failed' hides the LIMIT / too-many-connections text this needs to see.
       if (isConnectionRefusal(extractImapError(err))) sawRefusal = true;
       if (abandoned) return;
+      // A pooled session no one holds, closed by imapflow's socketTimeout after five quiet
+      // minutes with no mailbox selected, is the pool shrinking back after a burst (see
+      // guardPoolLease), not a fault. It was logged as `IMAP error … Socket timeout` about five
+      // minutes after every start on providers that pre-warm a session (iCloud, Outlook). A
+      // timeout during a lease, or with a command still waiting on its reply (imapflow's
+      // currentRequest, an internal that imapPoolStall.test.js pins), is a stall and is still
+      // reported.
+      if (err?.code === 'ETIMEOUT' && !client.currentRequest && client.mfPooledIdle?.()) return;
       recordWarning('imap_error', account?.id);
       console.error(`IMAP error for ${logAccount(account)}:`, extractImapError(err));
     });
@@ -1721,8 +1730,46 @@ export async function countMissingInboxCopies(account, fetched) {
   return fetched.filter(m => !have.has(Number(m.uid))).length;
 }
 
+// Records the UIDs a backfill asked for and did not get, and says which ones that wrote off: from
+// then on they no longer count as missing, so the folder's count stays short of the server's.
+export async function noteUnfetchable(account, folder, uids, uidValidity) {
+  const writtenOff = await recordUnfetchable(account.id, folder, uids, uidValidity);
+  if (writtenOff.length) {
+    console.warn(`Backfill ${logAccount(account)}/${folder}: giving up on UID ${writtenOff.join(', ')}, which the server listed but did not hand over in ${UNFETCHABLE_ATTEMPT_THRESHOLD} attempts; not counted as missing for the next ${UNFETCHABLE_RETRY_AFTER_MS / 86400000} days`);
+  }
+}
+
+// The last thing asked of a message a FETCH left out: no ENVELOPE and no BODYSTRUCTURE, and the
+// header block as BODY.PEEK[HEADER] (imapflow's `headers: true`), which never sets \Seen.
+const HEADER_ONLY_QUERY = { uid: true, flags: true, internalDate: true, size: true, headers: true };
+
+// imapflow drops, without an error, a FETCH line it cannot parse. QQ sends such lines: it puts a
+// Message-ID like <1.JavaMail."a@b"@host> into ENVELOPE with its quotes unescaped. Messages a FETCH
+// left out (`ids`: UIDs, or sequence numbers when `uid` is false) are asked for again without
+// ENVELOPE, and the envelope is read from their own header block. A message the server gives no
+// header block for is still left out.
+async function* fetchFromHeaders(client, ids, { uid = true } = {}) {
+  for await (const msg of client.fetch(ids.join(','), HEADER_ONLY_QUERY, { uid })) {
+    if (!msg.headers?.length) continue;
+    yield { ...msg, envelope: envelopeFromHeaders(msg.headers) };
+  }
+}
+
+// FETCH by sequence number, then the members of `expected` (sequence numbers) the answer left
+// out, from their header blocks.
+async function* fetchBySequence(client, range, fetchQuery, expected) {
+  const received = new Set();
+  for await (const msg of client.fetch(range, fetchQuery)) {
+    received.add(msg.seq);
+    yield msg;
+  }
+  const missing = expected.filter(seq => !received.has(seq));
+  if (missing.length) yield* fetchFromHeaders(client, missing, { uid: false });
+}
+
 // Some providers omit otherwise retrievable messages when optional BODYSTRUCTURE /
-// headers are requested. Retry only omitted UIDs with the minimum display metadata.
+// headers are requested. Retry only omitted UIDs with the minimum display metadata, and what
+// is still omitted from its header block (fetchFromHeaders).
 // Fully drain the first FETCH before issuing another command on the same connection.
 export async function* fetchBackfillBatch(client, uids, fetchQuery) {
   const requested = new Set(uids);
@@ -1736,6 +1783,13 @@ export async function* fetchBackfillBatch(client, uids, fetchQuery) {
   if (!missing.length) return;
   const retry = new Set(missing);
   for await (const msg of client.fetch(missing.join(','), { uid: true, flags: true, envelope: true }, { uid: true })) {
+    if (!retry.has(msg.uid) || received.has(msg.uid)) continue;
+    received.add(msg.uid);
+    yield msg;
+  }
+  const last = missing.filter(uid => !received.has(uid));
+  if (!last.length) return;
+  for await (const msg of fetchFromHeaders(client, last)) {
     if (!retry.has(msg.uid) || received.has(msg.uid)) continue;
     received.add(msg.uid);
     yield msg;
@@ -1773,7 +1827,7 @@ export function shouldPrewarmPool(profile) {
 export function hasIdlePooledClient(pools, accountId) {
   const pool = pools.get(accountId);
   if (!pool) return false;
-  return pool.clients.some(c => c && c.usable !== false && !pool.inUse.has(c));
+  return pool.clients.some(c => c && c.usable !== false && !pooledClientTokenExpired(c) && !pool.inUse.has(c));
 }
 
 // Per-account connection pool for body fetches — avoids TLS handshake on every click
@@ -2201,9 +2255,36 @@ export function isPooledClientDead(client) {
   return client.socket?.destroyed === true;
 }
 
+// Exchange Online ends an IMAP session when the OAuth token it logged in with expires: the next
+// command fails with "Connection not available" (BYE, a few minutes after expiry). A pooled
+// session outlived it, so once an hour, 8 minutes after the token refresh, the folder-status pass
+// on a Microsoft account failed and its counts waited out a backoff (#875 put that pass on the
+// pool). A session logged in with such a token is therefore retired a minute before the token
+// expires, by acquirePooledClient, which logs in again with the refreshed one at once. Only there:
+// a session handed back to a queue (drainWaiters) is not retired, since nothing would replace it
+// and the queued request would wait out ACQUIRE_TIMEOUT_MS; it prefers a session with time left
+// and otherwise takes it as before. Nor is it "dead" (isPooledClientDead): it still works, and
+// reconcile must not give up its folders over it. Gmail keeps an XOAUTH2 session past its token's
+// expiry, so only Microsoft logins are stamped (loginTokenExpiry).
+export const POOL_TOKEN_MARGIN_MS = 60_000;
+export function pooledClientTokenExpired(client, now = Date.now()) {
+  const expiry = client?.mfLoginTokenExpiry;
+  return typeof expiry === 'number' && now >= expiry - POOL_TOKEN_MARGIN_MS;
+}
+// When a session logged in with `account`'s token must be retired, or null when it need not be.
+// A token already inside the margin (its refresh failed, and it still logged in) is not stamped:
+// stamped, the session would be retired on the next acquisition and every request would log in
+// again until the token stopped working. Such a session lives until the server ends it, as before.
+export function loginTokenExpiry(account, now = Date.now()) {
+  if (account?.oauth_provider !== 'microsoft' || !account.oauth_token_expiry) return null;
+  const at = new Date(account.oauth_token_expiry).getTime();
+  return Number.isFinite(at) && at - POOL_TOKEN_MARGIN_MS > now ? at : null;
+}
+
 // Takes dead sessions out of the pool and closes them, so they stop counting toward its cap.
-function pruneDeadPooledClients(pool) {
-  const dead = pool.clients.filter(c => !pool.inUse.has(c) && isPooledClientDead(c));
+function pruneDeadPooledClients(pool, { retireExpired = false } = {}) {
+  const dead = pool.clients.filter(c => !pool.inUse.has(c)
+    && (isPooledClientDead(c) || (retireExpired && pooledClientTokenExpired(c))));
   if (!dead.length) return;
   pool.clients = pool.clients.filter(c => !dead.includes(c));
   for (const c of dead) { try { c.close(); } catch { /* already closed */ } }
@@ -2212,7 +2293,8 @@ function pruneDeadPooledClients(pool) {
 function drainWaiters(pool) {
   pruneDeadPooledClients(pool);
   while (pool.waiters.length > 0) {
-    const free = pool.clients.find(c => !pool.inUse.has(c));
+    const idle = pool.clients.filter(c => !pool.inUse.has(c));
+    const free = idle.find(c => !pooledClientTokenExpired(c)) || idle[0];
     if (!free) break;
     const entry = pool.waiters.shift();
     clearTimeout(entry.timer);
@@ -2254,8 +2336,11 @@ export async function acquirePooledClient(account, { background = false } = {}) 
   const pool = connectionPools.get(id);
   const poolCap = Math.min(POOL_SIZE, providerProfile(account).poolSize ?? POOL_SIZE);
 
-  // Find an idle client, never a dead one (#832)
-  pruneDeadPooledClients(pool);
+  // Find an idle client, never a dead one (#832), nor one whose login token is about to end the
+  // session, as long as this acquisition can grow a replacement below. While the provider is
+  // refusing logins the session is kept: it still works for a few minutes, and nothing could
+  // replace it.
+  pruneDeadPooledClients(pool, { retireExpired: !poolSecondaryGate.isBlocked(id) });
   const idleClients = pool.clients.filter(c => !pool.inUse.has(c));
   const leaveForUser = background && idleClients.length === 1
     && pool.clients.length + pool.pending < poolCap && !poolSecondaryGate.isBlocked(id);
@@ -2295,6 +2380,14 @@ export async function acquirePooledClient(account, { background = false } = {}) 
       // Connect with the shared IPv4-fallback helper (#382); it attaches the #360 handshake-error
       // listener and recovers from a stalled IPv6 handshake by retrying IPv4-only.
       const client = await connectImapClient(freshAccount, resolved, { policy }, 30000, 'IMAP pool connect');
+      // The token this session logged in with, for pooledClientTokenExpired.
+      const tokenExpiry = loginTokenExpiry(freshAccount);
+      if (tokenExpiry != null) client.mfLoginTokenExpiry = tokenExpiry;
+      // In the pool and not handed out: an idle timeout then is routine (connectImapClient).
+      client.mfPooledIdle = () => {
+        const p = connectionPools.get(id);
+        return Boolean(p) && p.clients.includes(client) && !p.inUse.has(client);
+      };
       // Remove from pool immediately when the server closes the socket, then
       // wake any waiters so they can claim another idle connection if one exists.
       client.on('close', () => {
@@ -2436,7 +2529,7 @@ export async function withFreshClient(account, fn, { stallTimeout = true, backgr
   // Work that already holds this account's pooled session and asks for another while the pool
   // is full would wait for itself: the session is released only when that work finishes. With
   // a pool of one (Yahoo, Zoho) this is certain. The folder integrity pass holds the pooled
-  // session (secondaryOverPool), and new INBOX mail it takes in runs the inbox rules, whose
+  // session, and new INBOX mail it takes in runs the inbox rules, whose
   // move then waited out ACQUIRE_TIMEOUT_MS and failed as busy, leaving the mail unfiled.
   // Such a nested request gets a one-off login instead, closed when it is done.
   if (pooledHolds.getStore()?.has(account.id) && poolIsFull(account)) {
@@ -2819,6 +2912,23 @@ async function moveOneUid(client, uid, fromFolder, toFolder) {
   }
 }
 
+// The UIDs a UID set such as "4,7:9" names, or null for one this cannot list exactly (a `*`, a
+// malformed part, or a range too wide to be a set MailFlow built).
+export function uidSetMembers(set) {
+  const out = [];
+  for (const part of String(set).split(',')) {
+    const m = /^(\d+)(?::(\d+))?$/.exec(part.trim());
+    if (!m) return null;
+    const a = Number(m[1]);
+    const b = m[2] === undefined ? a : Number(m[2]);
+    const lo = Math.min(a, b);
+    const hi = Math.max(a, b);
+    if (hi - lo > 10_000 || out.length > 10_000) return null;
+    for (let uid = lo; uid <= hi; uid++) out.push(uid);
+  }
+  return out;
+}
+
 // client.messageMove without its data loss. On a server without MOVE (RFC 6851) imapflow
 // emulates it as COPY, then \Deleted + EXPUNGE, and expunges even when the COPY failed: its
 // COPY resolves false on a NO rather than throwing, so a full quota or a missing destination
@@ -2834,16 +2944,32 @@ async function moveOneUid(client, uid, fromFolder, toFolder) {
 // other flagged messages are unflagged for the duration and reflagged afterwards, and nothing is
 // expunged if they cannot be unflagged. A refused \Deleted STORE on our own UIDs stops here too,
 // instead of being reported as a delete that did not happen.
+//
+// A server whose UID EXPUNGE cannot be trusted (client.mfUntrustedUidExpunge, see
+// untrustedUidExpunge) gets the same protection as one without UIDPLUS, and two more checks. QQ
+// Mail answered `UID EXPUNGE 8362:8367` by removing 8362 and UID 2, an old message outside the
+// set, and left 8363-8367 behind still flagged (#911): as if it ran a plain EXPUNGE over a view
+// of the mailbox that did not yet hold mail delivered in the last minute or so. So every UID must
+// be visible to a UID SEARCH before anything is flagged, and the delete only counts as done when a
+// SEARCH afterwards no longer finds any of them.
 export async function expungeUids(client, range) {
   const set = [].concat(range).join(',');
+  const untrusted = client.mfUntrustedUidExpunge === true;
   let others = [];
-  if (!client.capabilities?.has('UIDPLUS')) {
+  if (untrusted || !client.capabilities?.has('UIDPLUS')) {
     const ours = await client.search({ uid: set }, { uid: true });
     const flagged = await client.search({ deleted: true }, { uid: true });
     // A non-array result means the SEARCH failed; carrying on would read as "nothing else is
     // flagged" and the EXPUNGE would destroy them.
     if (!Array.isArray(ours) || !Array.isArray(flagged)) return false;
     const mine = new Set(ours.map(Number));
+    if (untrusted) {
+      const wanted = uidSetMembers(set);
+      if (!wanted || wanted.some(uid => !mine.has(uid))) {
+        console.warn(`Not expunging UID(s) ${set} in ${client.mailbox?.path}: the server does not list all of them yet`);
+        return false;
+      }
+    }
     others = flagged.filter(uid => !mine.has(Number(uid)));
     if (others.length && (await client.messageFlagsRemove(others.join(','), ['\\Deleted'], { uid: true })) === false) {
       return false;
@@ -2851,7 +2977,24 @@ export async function expungeUids(client, range) {
   }
   try {
     if ((await client.messageFlagsAdd(set, ['\\Deleted'], { uid: true })) === false) return false;
-    return (await client.messageDelete(set, { uid: true })) !== false;
+    const existsBefore = client.mailbox?.exists;
+    if ((await client.messageDelete(set, { uid: true })) === false) return false;
+    if (!untrusted) return true;
+    // Nothing can bring back a message the server removed outside the set, but it must not go
+    // unnoticed: imapflow lowers `exists` for every EXPUNGE response.
+    const removed = typeof existsBefore === 'number' && typeof client.mailbox?.exists === 'number'
+      ? existsBefore - client.mailbox.exists : null;
+    const asked = uidSetMembers(set)?.length;
+    if (removed != null && asked != null && removed > asked) {
+      console.error(`Expunge of UID(s) ${set} in ${client.mailbox?.path} removed ${removed} message(s), ${removed - asked} more than asked: the server removed mail outside the set`);
+    }
+    const left = await client.search({ uid: set }, { uid: true });
+    if (!Array.isArray(left)) return false;
+    if (left.length) {
+      console.warn(`Expunge of UID(s) ${set} in ${client.mailbox?.path} left ${left.join(',')} in place`);
+      return false;
+    }
+    return true;
   } finally {
     if (others.length) {
       const restored = await client.messageFlagsAdd(others.join(','), ['\\Deleted'], { uid: true }).catch(() => false);
@@ -4550,15 +4693,16 @@ export class ImapManager {
 
   async _withCountClient(account, fn) {
     const host = (account.imap_host || '').toLowerCase();
-    // Session-limited provider (#474 round 5): run the folder-status pass over the shared
-    // body pool (one session on Yahoo) instead of a fresh login per cycle — the fresh path
-    // below was refused, re-armed its ladder, and retried at the ~16-minute cap forever
-    // (measured at 6 refusals/hr, around the clock, with the tab closed). The pooled
-    // client may have a mailbox selected, and Yahoo answers STATUS of that mailbox from the
-    // session's frozen view, so acquirePooledClient refreshes it first. The ladder is owned by acquirePooledClient's gate:
-    // a reused session proves nothing about whether LOGINS are welcome, so this path
-    // neither clears nor arms it, and gate errors propagate to the monitor's own backoff.
-    if (providerProfile(account).secondaryOverPool === true) {
+    // The folder-status pass runs over the shared body pool instead of a fresh login per
+    // cycle. On Yahoo the fresh path was refused, re-armed its ladder, and retried at the
+    // ~16-minute cap forever (#474 round 5); everywhere else it was a new login per account
+    // every minute, ~22,000 a day on nine accounts, while each account already held live
+    // sessions (#787). The pooled client may have a mailbox selected, and Yahoo answers
+    // STATUS of that mailbox from the session's frozen view, so acquirePooledClient
+    // refreshes it first. The ladder is owned by acquirePooledClient's gate: a reused
+    // session proves nothing about whether LOGINS are welcome, so this path neither clears
+    // nor arms it, and gate errors propagate to the monitor's own backoff.
+    if (providerProfile(account).freshStatusLogin !== true) {
       await this._bgConnSem.acquire(host, { timeoutMs: 30000 });
       try {
         if (this._secondaryConnectBlocked(account.id) && !hasIdlePooledClient(connectionPools, account.id)) {
@@ -4749,8 +4893,8 @@ export class ImapManager {
           // reach here, which is the case this whole change is for.
           //
           // And the transport must end WITH the pass (review of round 5): on the fresh
-          // path the caller's finally destroyed it anyway, but on the secondaryOverPool
-          // path this client is the account's ONLY pooled session, and returning normally
+          // path the caller's finally destroyed it anyway, but on the pooled path this
+          // client may be the account's ONLY pooled session, and returning normally
           // here would put it back idle with the abandoned FETCH still in flight — the
           // next acquirer (a body click, the staleness probe) queues behind a command
           // nobody is waiting on and times out. Closing it lets the pool's close handler
@@ -4879,7 +5023,10 @@ export class ImapManager {
         // \Noselect (e.g. Gmail's "[Gmail]" parent) and \NonExistent mailboxes cannot be
         // SELECTed. Persist that so role resolvers never route to them and the folder-mapping
         // UI can hide them — see migration 0047 and mailUtils.mappedFolderUsable.
-        const noSelect = !!(mb.flags && (mb.flags.has('\\Noselect') || mb.flags.has('\\NonExistent')));
+        // Attributes are atoms, so case-insensitive (RFC 3501 §9): QQ Mail lists its "Other
+        // folders" parent as \NoSelect, and a case-sensitive check sent it STATUS every cycle (#914).
+        const attrs = new Set([...(mb.flags || [])].map(f => String(f).toLowerCase()));
+        const noSelect = attrs.has('\\noselect') || attrs.has('\\nonexistent');
         await query(`
           INSERT INTO folders (account_id, path, name, delimiter, special_use, no_select)
           VALUES ($1, $2, $3, $4, $5, $6)
@@ -5036,13 +5183,17 @@ export class ImapManager {
         const serverModseq = mailbox.highestModseq ?? null;
         let storedModseq = null;        // decimal string from the DB, or null (no baseline yet)
         let uidValidityChanged = false; // true resets the modseq baseline (epoch changed)
+        let storedNotifyFrom;           // folders.notify_from_uid: undefined (no row) or null = never looked
+        let storedNotifyValidity;       // the UIDVALIDITY that boundary belongs to
         if (currentValidity) {
           const foldRow = await query(
-            'SELECT uid_validity, highest_modseq FROM folders WHERE account_id = $1 AND path = $2',
+            'SELECT uid_validity, highest_modseq, notify_from_uid, notify_uid_validity FROM folders WHERE account_id = $1 AND path = $2',
             [account.id, folder]
           );
           const storedValidity = foldRow.rows[0]?.uid_validity ? Number(foldRow.rows[0].uid_validity) : null;
           storedModseq = foldRow.rows[0]?.highest_modseq ?? null;
+          storedNotifyFrom = foldRow.rows[0]?.notify_from_uid;
+          storedNotifyValidity = foldRow.rows[0]?.notify_uid_validity;
           if (storedValidity !== null && storedValidity !== currentValidity) {
             uidValidityChanged = true;
             recordSyncSignal('uidvalidity_change', { accountId: account.id });
@@ -5073,6 +5224,36 @@ export class ImapManager {
                 this._bgConnSem.release(reindexHost);
               }
             });
+          }
+        }
+
+        // Which mail may alert (#912): only what arrived after MailFlow first looked at this
+        // folder. The first look, and the first after a UIDVALIDITY change, records the folder's
+        // UIDNEXT; mail below it was already there, so a first sync (a new account, or the purge
+        // above) stores it without notifying, while mail that lands during that sync is above it
+        // and alerts as usual. Recorded before the empty-mailbox return below, so mail arriving
+        // in a folder that was empty at the first look still alerts. 0 alerts for everything:
+        // folders from before this, and a server that reports no UIDVALIDITY or UIDNEXT.
+        // The boundary belongs to the UIDVALIDITY it was taken under, so a change noticed first
+        // by backfill, which purges and stamps the folder too, still counts as a first look here.
+        // Of two first looks racing on different connections, the one stored first stands.
+        let notifyFromUid = 0;
+        if (currentValidity && storedNotifyFrom != null && String(storedNotifyValidity) === String(currentValidity)) {
+          notifyFromUid = Number(storedNotifyFrom) || 0;
+        } else if (currentValidity && mailbox.uidNext) {
+          const firstLook = await query(`
+            INSERT INTO folders (account_id, path, name, notify_from_uid, notify_uid_validity) VALUES ($1, $2, $2, $3, $4)
+            ON CONFLICT (account_id, path) DO UPDATE SET notify_from_uid = $3, notify_uid_validity = $4
+            WHERE folders.notify_from_uid IS NULL OR folders.notify_uid_validity IS DISTINCT FROM $4
+            RETURNING notify_from_uid
+          `, [account.id, folder, Number(mailbox.uidNext), currentValidity]);
+          if (firstLook.rows[0]) {
+            notifyFromUid = Number(firstLook.rows[0].notify_from_uid);
+          } else {
+            const { rows: [stored] } = await query(
+              'SELECT notify_from_uid FROM folders WHERE account_id = $1 AND path = $2 AND notify_uid_validity = $3',
+              [account.id, folder, currentValidity]);
+            notifyFromUid = Number(stored?.notify_from_uid) || 0;
           }
         }
 
@@ -5443,7 +5624,9 @@ export class ImapManager {
               // below would only add a round trip, so everything takes the full-metadata
               // path directly.
               if (uidValidityChanged || maxKnownUid === 0) {
-                for await (const msg of client.fetch(phase2Range, fetchQuery)) {
+                const first = liveExists > limit ? liveExists - limit + 1 : 1;
+                const expected = Array.from({ length: Math.max(0, liveExists - first + 1) }, (_, i) => first + i);
+                for await (const msg of fetchBySequence(client, phase2Range, fetchQuery, expected)) {
                   await processMsg(msg);
                 }
                 return;
@@ -5473,7 +5656,7 @@ export class ImapManager {
               const cachedUids = new Set(cachedRows.map(r => Number(r.uid)));
               const missing = seen.filter(s => !cachedUids.has(s.uid)).map(s => s.uid);
               if (missing.length > 0) {
-                for await (const msg of client.fetch(missing.join(','), fetchQuery, { uid: true })) {
+                for await (const msg of fetchBackfillBatch(client, missing, fetchQuery)) {
                   await processMsg(msg);
                 }
               }
@@ -5525,6 +5708,12 @@ export class ImapManager {
           let mutedIds = new Set();
           // Mail a "Notify me" rule filed out of the Inbox (#588), alerted for like inbox mail.
           let notifyMessages = [];
+          // Mail that was already in the folder when MailFlow first looked (see notifyFromUid).
+          // Decided by id before the rules run, since a rule that moves a message gives it
+          // another folder's UID.
+          const alreadyThere = new Set(notifyFromUid
+            ? newMessages.filter(m => Number(m.uid) < notifyFromUid).map(m => m.id)
+            : []);
           if (folder === 'INBOX') {
             // Snapshot the unread candidates before the block-list / rules run, so the ingest
             // re-eval below can exclude any they move out of INBOX. Only needed with an ingest plugin.
@@ -5573,7 +5762,10 @@ export class ImapManager {
           const notificationsEnabled = (folder === 'INBOX' && newMessages.length > 0)
             ? await this._notificationsEnabled(account.id)
             : true;
-          const { alertMessages, alertCount, send } = newMailAlerts({ remaining: newMessages, mutedIds, notifyMessages, notificationsEnabled });
+          const alerts = newMailAlerts({ remaining: newMessages, mutedIds, notifyMessages, notificationsEnabled });
+          const { send } = alerts;
+          const alertMessages = alreadyThere.size ? alerts.alertMessages.filter(m => !alreadyThere.has(m.id)) : alerts.alertMessages;
+          const alertCount = alertMessages.length;
           if (send) this.broadcast({
             type: 'new_messages', accountId: account.id,
             folder, messages: newMessages.slice(-5), count: newMessages.length,
@@ -6053,7 +6245,7 @@ export class ImapManager {
           const refused = batch.filter(uid => !receivedUids.has(Number(uid))).map(Number);
           const returned = batch.filter(uid => receivedUids.has(Number(uid))).map(Number);
           try {
-            if (refused.length) await recordUnfetchable(account.id, folder, refused, bfClient.mailbox?.uidValidity);
+            if (refused.length) await noteUnfetchable(account, folder, refused, bfClient.mailbox?.uidValidity);
             if (returned.length) await clearUnfetchable(account.id, folder, returned);
           } catch (uErr) {
             // Bookkeeping must never fail a backfill that is otherwise working.
@@ -6100,7 +6292,7 @@ export class ImapManager {
             // Three in a row is the server refusing everything: the run ends, and the folder
             // check finds the gap again later.
             const [uid] = batch;
-            try { await recordUnfetchable(account.id, folder, [Number(uid)], bfUidValidity); }
+            try { await noteUnfetchable(account, folder, [Number(uid)], bfUidValidity); }
             catch (uErr) { console.warn(`Unfetchable bookkeeping failed for ${logAccount(account)}:`, uErr.message); }
             console.warn(`Backfill skipping UID ${uid} in ${logAccount(account)}/${folder}: the server refused it 3 times (${detail})`);
             if (++skippedInRow >= 3) throw new Error(`the server refused ${skippedInRow} messages in a row (${detail})`, { cause: err });
@@ -7880,7 +8072,8 @@ export class ImapManager {
   async _deleteAllInFolder(client, folder, opts = {}) {
     return this._chunkedFolderOp(
       client, folder, { all: true },
-      (c, range) => c.messageDelete(range, { uid: true }),
+      // On a server whose UID EXPUNGE cannot be trusted, each chunk is checked (see expungeUids).
+      (c, range) => (c.mfUntrustedUidExpunge ? expungeUids(c, range) : c.messageDelete(range, { uid: true })),
       { label: 'messageDelete', ...opts },
     );
   }

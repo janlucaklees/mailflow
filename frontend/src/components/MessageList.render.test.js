@@ -154,6 +154,60 @@ describe('MessageList — drag source (#130)', () => {
   });
 });
 
+// iPads report a coarse primary pointer at every width but are 810 px and wider, so the list took
+// the desktop path: no swipe actions, and press-and-hold lifted the row for drag-and-drop (#873).
+describe('MessageList — touch rows on a tablet at desktop width (#873)', () => {
+  const desktopMatchMedia = dom.window.matchMedia;
+  beforeEach(() => {
+    dom.window.matchMedia = (q) => ({ matches: q === '(pointer: coarse)', addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
+    globalThis.matchMedia = dom.window.matchMedia;
+  });
+  afterEach(() => {
+    dom.window.matchMedia = desktopMatchMedia;
+    globalThis.matchMedia = desktopMatchMedia;
+  });
+
+  const touch = (el, type, x, y) => {
+    const ev = new dom.window.Event(type, { bubbles: true, cancelable: true });
+    const touches = type === 'touchend' ? [] : [{ clientX: x, clientY: y }];
+    Object.defineProperty(ev, 'touches', { value: touches });
+    el.dispatchEvent(ev);
+  };
+
+  for (const [label, rows, threadedView, id] of [
+    // Own ids: the swipe marks the row read, and that optimistic state would follow msg-1 into
+    // later tests.
+    ['a message row', [{ ...MESSAGE, id: 'touch-1', uid: 71 }], false, 'touch-1'],
+    ['a conversation row', [{ ...THREAD, id: 'touch-2', uid: 72, thread_id: 'thr-touch' }], true, 'touch-2'],
+  ]) {
+    test(`${label} is not draggable and swipes right to mark read`, async () => {
+      await mount({ rows, threadedView });
+      const el = draggableIn(id);
+      assert.equal(el.getAttribute('draggable'), 'false');
+      assert.equal(el.style.touchAction, 'pan-y', 'expected the swipe handlers to be attached');
+      CALLS = [];
+      await React.act(async () => {
+        touch(el, 'touchstart', 100, 20);
+        touch(el, 'touchmove', 140, 22);
+        touch(el, 'touchmove', 200, 24);
+        touch(el, 'touchend', 0, 0);
+      });
+      await React.act(async () => { await new Promise(r => setTimeout(r, 0)); });
+      assert.ok(CALLS.some(c => c.method !== 'GET' && /read/i.test(c.path + JSON.stringify(c.body))),
+        `expected a mark-read request, got ${JSON.stringify(CALLS.map(c => [c.method, c.path]))}`);
+    });
+  }
+
+  test('a desktop with a mouse keeps drag-and-drop and no swipe handlers', async () => {
+    dom.window.matchMedia = desktopMatchMedia;
+    globalThis.matchMedia = desktopMatchMedia;
+    await mount({ rows: [MESSAGE], threadedView: false });
+    const el = draggableIn('msg-1');
+    assert.equal(el.getAttribute('draggable'), 'true');
+    assert.equal(el.style.touchAction, '');
+  });
+});
+
 // The server never groups the Snoozed view (#269): each snoozed message is its own row with when it
 // comes back. Drawn as conversation rows, with conversations on, unread mail showed as read and the
 // rows of one snoozed conversation shared a key.
@@ -2088,3 +2142,107 @@ describe('MessageList — the move shortcut (#849)', () => {
     assert.equal(filter(), null);
   });
 });
+
+describe('MessageList — stars in a conversation (#903)', () => {
+  // The row stands for the conversation: it shows a star when any of its messages is starred
+  // (others_starred, from the server), not only when its newest is. Expanded, each message shows
+  // its own. Each test uses its own thread id: the thread guards are module state.
+  const conversation = (n, { olderStarred = false, newestStarred = false, sentStarred = false } = {}) => {
+    const t0 = Date.now() - n * 60_000;
+    const older = { ...MESSAGE, id: `s-old-${n}`, uid: 300 + n, message_id: `<s-old-${n}@example.com>`, thread_id: `thr-903-${n}`, date: new Date(t0 - 3_600_000).toISOString(), is_starred: olderStarred };
+    const sent = { ...MESSAGE, id: `s-sent-${n}`, uid: 500 + n, folder: 'Sent', message_id: `<s-sent-${n}@example.com>`, thread_id: `thr-903-${n}`, date: new Date(t0 - 1_800_000).toISOString(), is_starred: sentStarred };
+    const newest = { ...MESSAGE, id: `s-new-${n}`, uid: 400 + n, message_id: `<s-new-${n}@example.com>`, thread_id: `thr-903-${n}`, date: new Date(t0).toISOString(), is_starred: newestStarred };
+    ROUTES[`/mail/thread?id=thr-903-${n}&folder=INBOX`] = [200, { messages: [older, sent, newest].map(m => ({ ...m, is_draft: false })) }];
+    return { ...newest, message_count: 3, unread_count: 3, others_starred: olderStarred };
+  };
+  const settle = () => React.act(async () => { await new Promise(r => setTimeout(r, 30)); });
+  const click = async (el) => {
+    await React.act(async () => { el.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })); });
+    await settle();
+  };
+  const rowStar = id => container.querySelector(`[data-msgid="${id}"] [data-testid="thread-row-star"]`);
+  const childStars = id => [...container.querySelectorAll(`[data-msgid="${id}"] [data-testid="thread-message-star"]`)];
+  const expand = async (id) => {
+    await click(container.querySelector(`[data-msgid="${id}"] button[aria-expanded]`));
+  };
+  const starCalls = () => CALLS
+    .map(c => ({ id: c.path.match(/messages\/([^/]+)\/star$/)?.[1], starred: c.body?.starred }))
+    .filter(c => c.id)
+    .sort((a, b) => a.id.localeCompare(b.id));
+  const start = async (rows) => {
+    await mount({ rows, threadedView: true });
+    await React.act(async () => { useStore.setState({ hoverQuickActions: true, hoverActionSet: ['markRead', 'star', 'delete', 'move'] }); });
+    CALLS = [];
+  };
+
+  test('a row shows a star when an older message of it is starred, not only its newest', async () => {
+    const starredOlder = conversation(1, { olderStarred: true });
+    const none = conversation(2);
+    await start([starredOlder, none]);
+    assert.ok(rowStar(starredOlder.id), 'the row of a conversation with a starred older message shows a star');
+    assert.equal(rowStar(none.id), null, 'a conversation with nothing starred shows none');
+  });
+
+  test('its star unstars the whole conversation, rather than starring it again', async () => {
+    const row = conversation(3, { olderStarred: true });
+    await start([row]);
+    await click(rowStar(row.id));
+    assert.deepEqual(starCalls(), [
+      { id: 's-new-3', starred: false }, { id: 's-old-3', starred: false }, { id: 's-sent-3', starred: false },
+    ]);
+    assert.equal(rowStar(row.id), null, 'the star is gone');
+    const listed = useStore.getState().messages.find(m => m.id === row.id);
+    assert.equal(listed.others_starred, false);
+  });
+
+  test('the hover and menu say Unstar for such a row', async () => {
+    const row = conversation(4, { olderStarred: true });
+    await start([row]);
+    const header = container.querySelector(`[data-msgid="${row.id}"] [draggable]`);
+    await React.act(async () => { header.dispatchEvent(new dom.window.MouseEvent('mouseover', { bubbles: true })); });
+    assert.ok(container.querySelector(`[data-msgid="${row.id}"] button[title="contextMenu.unstar"]`));
+    assert.equal(container.querySelector(`[data-msgid="${row.id}"] button[title="contextMenu.star"]`), null);
+  });
+
+  test('expanded, each starred message shows its star, and its star unstars that message alone', async () => {
+    const row = conversation(5, { olderStarred: true });
+    await start([row]);
+    await expand(row.id);
+    const stars = childStars(row.id);
+    assert.equal(stars.length, 1, 'only the starred message has a star');
+    await click(stars[0]);
+    assert.deepEqual(starCalls(), [{ id: 's-old-5', starred: false }]);
+    assert.equal(childStars(row.id).length, 0);
+    assert.equal(rowStar(row.id), null, 'nothing in the conversation is starred any more, so the row loses its star');
+  });
+
+  test('a message starred elsewhere (the reading pane, another device) stars its row', async () => {
+    const row = conversation(6);
+    await start([row]);
+    await expand(row.id);
+    assert.equal(rowStar(row.id), null);
+    await React.act(async () => { useStore.getState().updateMessage('s-old-6', { is_starred: true }); });
+    assert.ok(rowStar(row.id), 'starred in the Inbox: the row shows it');
+    assert.equal(childStars(row.id).length, 1);
+    await React.act(async () => { useStore.getState().updateMessage('s-old-6', { is_starred: false }); });
+    assert.equal(rowStar(row.id), null, 'and unstarred, it no longer does');
+  });
+
+  test('a reply starred in Sent does not star the Inbox row, as after a reload', async () => {
+    const row = conversation(7);
+    await start([row]);
+    await expand(row.id);
+    await React.act(async () => { useStore.getState().updateMessage('s-sent-7', { is_starred: true }); });
+    assert.equal(rowStar(row.id), null);
+    assert.equal(childStars(row.id).length, 1, 'the expanded list still shows the reply as starred');
+  });
+
+  test('a read change of one message leaves the row\'s star as it was', async () => {
+    const row = conversation(8, { olderStarred: true });
+    await start([row]);
+    await expand(row.id);
+    await React.act(async () => { useStore.getState().updateMessage('s-old-8', { is_read: true }); });
+    assert.ok(rowStar(row.id));
+  });
+});
+
