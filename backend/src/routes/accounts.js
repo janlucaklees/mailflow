@@ -564,8 +564,7 @@ router.get('/:id/folders', async (req, res) => {
   );
   // Freshness depends on how long this account's rotation takes, so every row needs the count.
   const selectableFolders = result.rows.filter(row => !row.no_select).length;
-  const statusIntervalMs = imapManager.statusIntervalMsForUser?.(req.session.userId);
-  res.json(result.rows.map(row => publicFolderCounts(row, Date.now(), { selectableFolders, statusIntervalMs })));
+  res.json(result.rows.map(row => publicFolderCounts(row, Date.now(), { selectableFolders })));
 });
 
 router.post('/:id/reindex', async (req, res) => {
