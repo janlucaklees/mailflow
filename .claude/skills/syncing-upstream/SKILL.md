@@ -162,8 +162,10 @@ because the host has run it.
 ### 4. Did upstream build one of JLK's features itself?
 
 For each of JLK's changes, read the new upstream commits (`git log`/`git show` since the previous
-merge base, `gh api repos/maathimself/mailflow/releases`) and decide whether upstream now offers
-the same user-facing capability in its own way, even if named or stored differently.
+merge base, and per new upstream tag
+`gh api repos/maathimself/mailflow/releases/tags/<tag> --jq .body`; the full releases list is too
+long to read) and decide whether upstream now offers the same user-facing capability in its own
+way, even if named or stored differently.
 
 If yes, JLK's version goes, but **without a cut**: his settings and stored data must carry over
 seamlessly into upstream's implementation.
@@ -185,8 +187,9 @@ seamlessly into upstream's implementation.
 
 Push each branch (`git push -u origin <branch>`, network errors retried up to 4 times) and open
 its PR **as a draft**; GitHub's CI then runs the checks. Wait for them with
-`gh pr checks <n> -R janlucaklees/mailflow --watch`; on a failure read only the failing step with
-`gh run view <id> -R janlucaklees/mailflow --log-failed`.
+`gh pr checks <n> -R janlucaklees/mailflow --watch`; right after the PR is opened it can exit with
+`no checks reported`, which only means CI has not registered yet: run it again. On a failure read
+only the failing step with `gh run view <id> -R janlucaklees/mailflow --log-failed`.
 
 - Sync PR, base `main`, title `chore: merge upstream <upstream version>`. CI green and every
   conflict resolved with confidence → `gh pr ready <n> -R janlucaklees/mailflow`, a regular PR.
