@@ -25,7 +25,7 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('category counts Postgr
     await database.query(`
       CREATE TEMP TABLE email_accounts (id uuid, user_id text, enabled boolean, include_in_unified_inbox boolean);
       CREATE TEMP TABLE messages (id uuid PRIMARY KEY, account_id uuid, folder text, message_id text,
-        subject text, snippet text, category text, is_read boolean DEFAULT false, is_deleted boolean DEFAULT false)`);
+        subject text, snippet text, category text, is_read boolean DEFAULT false, is_deleted boolean DEFAULT false, held_until timestamptz)`);
     query.mockImplementation((sql, values) => database.query(sql, values));
     const app = express();
     app.use('/api/mail', mailRoutes);
@@ -70,6 +70,8 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('category counts Postgr
     await insert(work, { category: 'social', folder: 'Archive' });
     await insert(work, { category: 'social', deleted: true });
     await insert(work, { category: 'social', placeholder: true });
+    await insert(work, { category: 'promotion' });
+    await database.query(`UPDATE messages SET held_until = NOW() + interval '1 minute' WHERE category = 'promotion'`);
     expect(await counts(work)).toEqual({ counts: { social: 1 }, totals: { social: 1 } });
   });
 

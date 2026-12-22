@@ -8,8 +8,9 @@ import pg from 'pg';
 const boundary = vi.hoisted(() => ({ pool: null }));
 vi.mock('./db.js', () => ({ query: (text, params) => boundary.pool.query(text, params) }));
 
-const { drainMailAiQueue, startMailAiQueue, stopMailAiQueue } = await import('./mailAiQueue.js');
-const { queueAutoCategory } = await import('./autoCategorize.js');
+const { drainMailAiQueue, resumeMailAiQueue, startMailAiQueue, stopMailAiQueue } = await import('./mailAiQueue.js');
+const { holdMessage, newMailChecks, settleHeldMail } = await import('./newMailHold.js');
+const { NOT_HELD_SQL } = await import('./messageService.js');
 
 const migration = name => readFileSync(new URL(`../../migrations/${name}`, import.meta.url), 'utf8');
 
@@ -18,7 +19,7 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('AI categorization in P
   const user = randomUUID();
   const account = randomUUID();
   const otherAccount = randomUUID();
-  const imapManager = { prefetchNewMessageBodies: vi.fn(), broadcast: vi.fn() };
+  const imapManager = { prefetchNewMessageBodies: vi.fn() };
   const fetchMock = vi.fn();
   let admin;
   const db = (sql, params) => boundary.pool.query(sql, params);
@@ -28,16 +29,26 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('AI categorization in P
     db('UPDATE email_accounts SET ai_categorization_enabled = (id = ANY($1::uuid[]))', [ids]),
     db('UPDATE users SET ai_enabled = $1', [aiEnabled]),
   ]);
-  const arrive = async (accountId = account) => {
+  const listed = async (id) => (await db(`SELECT 1 FROM messages m WHERE id = $1 AND ${NOT_HELD_SQL}`, [id])).rows.length === 1;
+  const insert = async (accountId = account) => {
     const id = randomUUID();
     await db(`INSERT INTO messages (id, account_id, uid, folder, subject, from_email, body_text, category)
       VALUES ($1, $2, 7, 'INBOX', 'Winter sale', 'news@shop.example', 'Now 50% off', 'newsletter')`, [id, accountId]);
-    await queueAutoCategory(accountId, id);
     return id;
   };
-  const drain = async () => {
-    await db(`UPDATE mail_ai_jobs SET next_at = NOW() - interval '1 second'`);
-    await drainMailAiQueue();
+  // What a sync does with one new message, with the queue run by hand until the mail is shown.
+  const arrive = async (accountId = account, options = {}) => {
+    const id = await insert(accountId);
+    const checks = await newMailChecks({ id: accountId, antispam_enabled: false });
+    if (checks.hold) await holdMessage(id);
+    const hidden = !(await listed(id));
+    let shown = !checks.hold;
+    const settled = checks.hold ? settleHeldMail([id], { sort: checks.sort, ...options }).finally(() => { shown = true; }) : null;
+    while (!shown) {
+      await drainMailAiQueue();
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    return { id, hidden, inInbox: settled && await settled };
   };
 
   beforeAll(async () => {
@@ -73,59 +84,109 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('AI categorization in P
     await db('DELETE FROM messages');
     await db('DELETE FROM mail_ai_jobs');
     await switchOn([account]);
+    resumeMailAiQueue();
     fetchMock.mockImplementation(async () => new Response(
       JSON.stringify({ choices: [{ message: { content: '{"category":"promotion"}' } }] }), { status: 200 }));
   });
 
-  it('sorts a message that arrived and tells its owner', async () => {
-    const id = await arrive();
-    await drain();
+  it('shows a new message only once it is sorted', async () => {
+    let listedMeanwhile;
+    const answer = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation(async () => {
+      listedMeanwhile = (await db(`SELECT 1 FROM messages m WHERE ${NOT_HELD_SQL}`)).rows.length;
+      return answer();
+    });
+    const { id, hidden, inInbox } = await arrive();
+    expect([hidden, listedMeanwhile]).toEqual([true, 0]);
     expect(await stored(id)).toEqual({ category: 'promotion', category_source: 'ai' });
-    expect(imapManager.broadcast).toHaveBeenCalledWith(expect.objectContaining({ messageId: id, category: 'promotion' }), user);
+    expect(await listed(id)).toBe(true);
+    expect(inInbox).toEqual(new Set([id]));
     expect(await jobs()).toBe(0);
   });
 
+  it('shows it after the time limit, and a late answer no longer moves it', async () => {
+    let reply;
+    fetchMock.mockImplementation(() => new Promise(resolve => { reply = resolve; }));
+    const id = await insert();
+    await holdMessage(id);
+    const settled = settleHeldMail([id], { sort: true, holdMs: 200 });
+    await vi.waitFor(async () => expect(await jobs()).toBe(1));
+    const drained = drainMailAiQueue();
+    await settled;
+    expect(await listed(id)).toBe(true);
+    reply(new Response(JSON.stringify({ choices: [{ message: { content: '{"category":"promotion"}' } }] }), { status: 200 }));
+    await drained;
+    expect(await stored(id)).toEqual({ category: 'newsletter', category_source: null });
+    expect(await jobs()).toBe(0);
+  });
+
+  it('comes back by itself when nothing ever settles it', async () => {
+    const id = await insert();
+    await holdMessage(id);
+    expect(await listed(id)).toBe(false);
+    await db(`UPDATE messages SET held_until = held_until - interval '1 minute'`);
+    expect(await listed(id)).toBe(true);
+  });
+
+  it('shows it at once when the AI server is down, and holds nothing while the queue is paused', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    fetchMock.mockRejectedValue(new Error('refused'));
+    const started = Date.now();
+    const first = await arrive();
+    expect(Date.now() - started).toBeLessThan(5000);
+    expect((await stored(first.id)).category).toBe('newsletter');
+    expect((await arrive()).hidden).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for the spam check first, and reports a message it moved as gone', async () => {
+    const id = await insert();
+    await holdMessage(id);
+    const before = [new Promise(resolve => setTimeout(resolve, 50)).then(() => db(`UPDATE messages SET folder = 'Junk' WHERE id = $1`, [id]))];
+    const settled = settleHeldMail([id], { before });
+    expect(await settled).toEqual(new Set());
+    expect(await listed(id)).toBe(true);
+  });
+
   it('keeps the category the user picks while the model is thinking', async () => {
-    const id = await arrive();
     const answer = fetchMock.getMockImplementation();
     fetchMock.mockImplementation(async () => {
-      await db(`UPDATE messages SET category = 'primary', category_source = 'user' WHERE id = $1`, [id]);
+      await db(`UPDATE messages SET category = 'primary', category_source = 'user'`);
       return answer();
     });
-    await drain();
+    const { id } = await arrive();
     expect(await stored(id)).toEqual({ category: 'primary', category_source: 'user' });
-    expect(imapManager.broadcast).not.toHaveBeenCalled();
   });
 
   it('sorts only the mail of accounts that have it on', async () => {
-    const mine = await arrive();
+    expect((await arrive()).hidden).toBe(true);
     const other = await arrive(otherAccount);
-    await drain();
-    expect((await stored(mine)).category_source).toBe('ai');
-    expect((await stored(other)).category_source).toBeNull();
+    expect(other.hidden).toBe(false);
+    expect((await stored(other.id)).category_source).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('holds mail for the spam filter alone too, without asking for a category', async () => {
+    expect(await newMailChecks({ id: otherAccount, antispam_enabled: true })).toEqual({ hold: true, sort: false });
   });
 
   it('follows the category setting, for the account or for all', async () => {
     await db('UPDATE email_accounts SET categorization_enabled = false');
     try {
-      await arrive();
-      expect(await jobs()).toBe(0);
+      expect((await newMailChecks({ id: account })).sort).toBe(false);
       await db('UPDATE users SET preferences = $1', [{ categorizationEnabled: true }]);
-      await arrive();
-      expect(await jobs()).toBe(1);
+      expect((await newMailChecks({ id: account })).sort).toBe(true);
     } finally {
       await db('UPDATE email_accounts SET categorization_enabled = true');
       await db('UPDATE users SET preferences = $1', [{}]);
     }
   });
 
-  it('queues nothing for a new account, or for a user whose AI the admin switched off', async () => {
+  it('sorts nothing for a new account, or for a user whose AI the admin switched off', async () => {
     const added = randomUUID();
     await db('INSERT INTO email_accounts (id, user_id) VALUES ($1, $2)', [added, user]);
-    await arrive(added);
+    expect((await newMailChecks({ id: added })).sort).toBe(false);
     await switchOn([account], false);
-    await arrive();
-    expect(await jobs()).toBe(0);
+    expect((await newMailChecks({ id: account })).sort).toBe(false);
   });
 });

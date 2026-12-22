@@ -15,7 +15,7 @@ vi.mock('./notifyNewMail.js', () => ({ notifyNewMail: vi.fn() }));
 vi.mock('./hostValidation.js', () => ({ resolveForConnection: vi.fn(), createPinnedLookup: vi.fn() }));
 vi.mock('./connectionPolicy.js', () => ({ getConnectionPolicy: vi.fn() }));
 vi.mock('./spamPipeline.js', () => ({ classifyAndTagMessage: vi.fn() }));
-vi.mock('./autoCategorize.js', () => ({ queueAutoCategory: vi.fn(async () => {}) }));
+vi.mock('./newMailHold.js', () => ({ newMailChecks: vi.fn(), holdMessage: vi.fn(), settleHeldMail: vi.fn() }));
 vi.mock('./mailAccess.js', () => ({ getAccountAddresses: vi.fn(async () => []) }));
 vi.mock('./inboxRules.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -28,7 +28,7 @@ import { query } from './db.js';
 import { parseMessage } from './messageParser.js';
 import { notifyNewMail } from './notifyNewMail.js';
 import { applyInboxRules } from './inboxRules.js';
-import { queueAutoCategory } from './autoCategorize.js';
+import { holdMessage, newMailChecks, settleHeldMail } from './newMailHold.js';
 
 const account = {
   id: 'acct-912', user_id: 'user-1', name: 'Work', email_address: 'me@example.com',
@@ -124,6 +124,8 @@ beforeEach(() => {
   folderRow = undefined;
   racingFirstLook = null;
   cachedUids = [];
+  newMailChecks.mockResolvedValue({ hold: false, sort: false });
+  holdMessage.mockResolvedValue(true);
   mockDb();
   parseMessage.mockImplementation(async (msg) => unread(msg.uid));
 });
@@ -276,63 +278,75 @@ describe('new-mail alerts on the first sync of a folder (#912)', () => {
   });
 });
 
-describe('AI categorization of new mail', () => {
-  const queued = () => queueAutoCategory.mock.calls;
-
-  it('queues mail that arrives, not what was there when the account was added', async () => {
-    const mgr = makeMgr();
-    const uids = [501, 502];
-    await mgr.syncMessages(account, makeClient({ uids, uidNext: 503 }), 'INBOX', 50, false, true);
-    expect(queued()).toEqual([]);
-    uids.push(503);
-
-    await mgr.syncMessages(account, makeClient({ uids, uidNext: 504 }), 'INBOX', 50, false, true);
-
-    expect(queued()).toEqual([['acct-912', 'row-503']]);
+describe('new mail held back until its checks are done', () => {
+  const known = () => { folderRow = { uid_validity: 100, highest_modseq: null, notify_from_uid: 0, notify_uid_validity: 100 }; };
+  const sync = (mgr, uids, folder = 'INBOX') =>
+    mgr.syncMessages(account, makeClient({ uids, uidNext: Math.max(...uids) + 1 }), folder, 50, false, true);
+  let settle;
+  beforeEach(() => {
+    newMailChecks.mockResolvedValue({ hold: true, sort: true });
+    settleHeldMail.mockImplementation(() => new Promise(resolve => { settle = (ids) => resolve(new Set(ids)); }));
   });
 
-  it('queues only after the inbox rules have run, however long the sync takes', async () => {
-    folderRow = { uid_validity: 100, highest_modseq: null, notify_from_uid: 0, notify_uid_validity: 100 };
-    let queuedBeforeRules;
+  it('announces it only when the checks are done, without what they moved away', async () => {
+    known();
+    const mgr = makeMgr();
+    await sync(mgr, [501, 502]);
+    expect(settleHeldMail).toHaveBeenCalledWith(['row-501', 'row-502'], expect.objectContaining({ sort: true }));
+    expect(broadcastAlerts(mgr)).toEqual([]);
+    expect(notifyNewMail).not.toHaveBeenCalled();
+
+    settle(['row-502']);
+    await vi.waitFor(() => expect(broadcastAlerts(mgr)).toEqual([{ count: 1, alertCount: 1, alerted: [502] }]));
+    expect(alertedUids()).toEqual([502]);
+  });
+
+  it('says nothing when the checks moved all of it away', async () => {
+    known();
+    const mgr = makeMgr();
+    await sync(mgr, [501]);
+    settle([]);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    expect(broadcastAlerts(mgr)).toEqual([]);
+    expect(notifyNewMail).not.toHaveBeenCalled();
+  });
+
+  it('still alerts for mail a "Notify me" rule filed elsewhere', async () => {
+    known();
+    applyInboxRules.mockImplementationOnce(async (messages) => ({ remaining: [], mutedIds: new Set(), notifyMessages: messages }));
+    await sync(makeMgr(), [501]);
+    settle([]);
+    await vi.waitFor(() => expect(alertedUids()).toEqual([501]));
+  });
+
+  it('refreshes the list for mail that was already read elsewhere', async () => {
+    known();
+    parseMessage.mockImplementation(async (msg) => ({ ...unread(msg.uid), isRead: true }));
+    const mgr = makeMgr();
+    await sync(mgr, [501]);
+    expect(mgr.broadcast).not.toHaveBeenCalled();
+    settle(['row-501']);
+    await vi.waitFor(() => expect(mgr.broadcast).toHaveBeenCalledWith({ type: 'sync_complete', accountId: 'acct-912' }, 'user-1'));
+  });
+
+  it('starts the checks only after the inbox rules have run', async () => {
+    known();
+    let startedBeforeRules;
     applyInboxRules.mockImplementationOnce(async (messages) => {
-      queuedBeforeRules = queued().length;
+      startedBeforeRules = settleHeldMail.mock.calls.length;
       return { remaining: messages, mutedIds: new Set(), notifyMessages: [] };
     });
-    await makeMgr().syncMessages(account, makeClient({ uids: [501], uidNext: 502 }), 'INBOX', 50, false, true);
-    expect(queuedBeforeRules).toBe(0);
-    expect(queued()).toEqual([['acct-912', 'row-501']]);
+    await sync(makeMgr(), [501]);
+    expect(startedBeforeRules).toBe(0);
+    expect(settleHeldMail).toHaveBeenCalledTimes(1);
   });
 
-  it('queues nothing when the sync fails before the inbox rules have run', async () => {
-    folderRow = { uid_validity: 100, highest_modseq: null, notify_from_uid: 0, notify_uid_validity: 100 };
-    const client = makeClient({ uids: [501], uidNext: 502 });
-    const fetchNew = client.fetch.getMockImplementation();
-    client.fetch.mockImplementation(async function* (range, fields, options) {
-      yield* fetchNew(range, fields, options);
-      throw new Error('connection lost');
-    });
-    await expect(makeMgr().syncMessages(account, client, 'INBOX', 50, false, true)).rejects.toThrow('connection lost');
-    expect(cachedUids).toEqual([501]);
-    expect(applyInboxRules).not.toHaveBeenCalled();
-    expect(queued()).toEqual([]);
-  });
-
-  it('still queues mail that was stored when the sync fails after the rules', async () => {
-    folderRow = { uid_validity: 100, highest_modseq: null, notify_from_uid: 0, notify_uid_validity: 100 };
-    const answer = query.getMockImplementation();
-    query.mockImplementation(async (sql, params) => {
-      if (/UPDATE folders\s+SET total_count/.test(sql)) throw new Error('connection lost');
-      return answer(sql, params);
-    });
-    await expect(makeMgr().syncMessages(account, makeClient({ uids: [501], uidNext: 502 }), 'INBOX', 50, false, true))
-      .rejects.toThrow('connection lost');
-    expect(queued()).toEqual([['acct-912', 'row-501']]);
-  });
-
-  it('queues nothing for other folders', async () => {
+  it('leaves alone other folders, and mail that was there when the account was added', async () => {
     const mgr = makeMgr();
-    folderRow = { uid_validity: 100, highest_modseq: null, notify_from_uid: 0, notify_uid_validity: 100 };
-    await mgr.syncMessages(account, makeClient({ uids: [501], uidNext: 502 }), 'Archive', 50, false, true);
-    expect(queued()).toEqual([]);
+    await sync(mgr, [501, 502]);
+    known();
+    await sync(mgr, [601], 'Archive');
+    expect(holdMessage).not.toHaveBeenCalled();
+    expect(settleHeldMail).not.toHaveBeenCalled();
   });
 });

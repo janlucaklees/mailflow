@@ -10,7 +10,7 @@
 
 import { query } from './db.js';
 import { completeJson, MailAiError } from './mailAi.js';
-import { enqueueMailAiJob, registerMailAiTask } from './mailAiQueue.js';
+import { registerMailAiTask } from './mailAiQueue.js';
 
 const CATEGORIES = ['primary', 'newsletter', 'promotion', 'automated', 'social'];
 const TEXT_LIMIT = 1500;
@@ -55,7 +55,7 @@ export function buildCategoryMessages(message) {
 }
 
 // u.ai_enabled is the admin's AI switch for that user, whose hint says it covers categorization.
-const isWanted = async (accountId) => (await query(
+export const wantsAutoCategory = async (accountId) => (await query(
   `SELECT 1 FROM email_accounts a JOIN users u ON u.id = a.user_id
    WHERE a.id = $1
      AND u.ai_enabled
@@ -64,17 +64,14 @@ const isWanted = async (accountId) => (await query(
   [accountId]
 )).rows.length > 0;
 
-/** Queue a message that just arrived in the inbox, if its account has AI categorization on. */
-export async function queueAutoCategory(accountId, messageId) {
-  if (await isWanted(accountId)) await enqueueMailAiJob('category', messageId);
-}
-
-export async function autoCategorizeMessage(message, { imapManager } = {}) {
+export async function autoCategorizeMessage(message) {
   if (String(message.folder).toLowerCase() !== 'inbox' || message.category_source) return;
+  // It is on screen by now (newMailHold.js): another category would move it away under the user.
+  if (!message.held_until) return;
   // The sender is on the user's own social list, which is as much a choice as a rule.
   if (message.category === 'social') return;
   // Switched off while the message waited: nothing more is sent.
-  if (!(await isWanted(message.account_id))) return;
+  if (!(await wantsAutoCategory(message.account_id))) return;
 
   const { category } = await completeJson({
     name: 'email_category',
@@ -85,20 +82,14 @@ export async function autoCategorizeMessage(message, { imapManager } = {}) {
   if (!CATEGORIES.includes(category)) throw new MailAiError('The AI server returned no known category');
 
   // Or while the model was thinking: its answer no longer changes anything.
-  if (!(await isWanted(message.account_id))) return;
+  if (!(await wantsAutoCategory(message.account_id))) return;
 
   // Primary is stored too, as itself, like one the user chose: NULL would mean nobody decided.
-  const { rowCount } = await query(
+  await query(
     `UPDATE messages SET category = $1, category_source = 'ai'
-     WHERE id = $2 AND category_source IS NULL AND is_deleted = false`,
+     WHERE id = $2 AND category_source IS NULL AND held_until > NOW()`,
     [category, message.id]
   );
-  if (rowCount) {
-    imapManager?.broadcast(
-      { type: 'message_categorized', accountId: message.account_id, messageId: message.id, category },
-      message.owner_id
-    );
-  }
 }
 
 registerMailAiTask('category', autoCategorizeMessage);

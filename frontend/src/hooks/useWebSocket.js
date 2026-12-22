@@ -41,7 +41,6 @@ const NO_RECONNECT_CODES = new Set([4001, 4003]);
 let backfillRefreshTimer = null;
 // Debounce the unread-count refetch triggered by cross-device flag updates.
 let flagCountRefreshTimer = null;
-let categoryRefreshTimer = null;
 const BACKOFF_BASE = 1000;
 const BACKOFF_MAX = 30000;
 // How long a socket must stay open before the backoff starts over. One the server accepts and then
@@ -397,25 +396,6 @@ export function useWebSocket() {
           flagCountRefreshTimer = setTimeout(() => {
             api.getUnreadCounts().then(_applyServerCounts).catch(() => {});
           }, 400);
-        }
-        break;
-      }
-
-      case 'message_categorized': {
-        // The background AI put an inbox message in a category. The list reloads, since the message
-        // may belong to another tab now, and the tab counts follow that reload. Mail is sorted one
-        // message at a time, so a batch of arrivals reloads the list once.
-        const { accountId, messageId, category } = data;
-        const mcStore = useStore.getState();
-        mcStore.updateMessage(messageId, { category });
-        const mcRelevant =
-          (mcStore.selectedAccountId === null && accountAffectsUnifiedInbox(mcStore.accounts, accountId)) ||
-          mcStore.selectedAccountId === accountId;
-        if (mcRelevant && mcStore.selectedFolder === 'INBOX') {
-          clearTimeout(categoryRefreshTimer);
-          categoryRefreshTimer = setTimeout(() => {
-            window.dispatchEvent(new CustomEvent('mailflow:refresh'));
-          }, 1000);
         }
         break;
       }
