@@ -248,12 +248,13 @@ router.post('/categories/ai-classify/:messageId', requireAuth, async (req, res) 
   const category = await aiClassifyMessage(subject, from_email, snippet);
   if (!category) return res.status(503).json({ error: 'AI classification unavailable or failed' });
 
-  // Persist the AI-assigned category.
+  // Primary is stored as itself: as NULL the message would still count as uncategorized, and the
+  // reading pane would offer to classify it again.
   await query(
-    `UPDATE messages SET category = $1
+    `UPDATE messages SET category = $1, category_source = 'ai'
      FROM email_accounts a
      WHERE messages.id = $2 AND messages.account_id = a.id AND a.user_id = $3`,
-    [category === 'primary' ? null : category, messageId, req.session.userId]
+    [category, messageId, req.session.userId]
   );
 
   res.json({ ok: true, category });

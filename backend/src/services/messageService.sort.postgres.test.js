@@ -28,7 +28,7 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('list sort PostgreSQL',
         special_use text, total_count integer DEFAULT 0, unread_count integer DEFAULT 0);
       CREATE TEMP TABLE messages (id uuid PRIMARY KEY, account_id uuid, folder text,
         uid bigint, message_id text, in_reply_to text, thread_references text,
-        thread_id text, thread_key text, date timestamptz, is_deleted boolean DEFAULT false,
+        thread_id text, thread_key text, date timestamptz, is_deleted boolean DEFAULT false, held_until timestamptz,
         subject text, from_name text, from_email text, to_addresses jsonb, cc_addresses jsonb,
         reply_to jsonb, snippet text, is_read boolean DEFAULT false, is_starred boolean DEFAULT false,
         has_attachments boolean DEFAULT false, category text, list_unsubscribe text,

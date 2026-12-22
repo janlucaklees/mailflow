@@ -74,7 +74,7 @@ beforeEach(() => {
   query.mockReset();
   getModelForUser.mockReset();
   // The message is still where it was when the move's turn comes.
-  query.mockImplementation(async sql => ({ rows: sql.startsWith('SELECT 1 FROM messages') ? [{}] : [] }));
+  query.mockImplementation(async sql => ({ rows: sql.startsWith('UPDATE messages m SET held_until') ? [{ held_before: new Date() }] : [] }));
 });
 
 describe('classifyAndTagMessage — gate rules', () => {
@@ -352,7 +352,7 @@ describe('autoMove of a message that changed while it waited', () => {
     const row = messageRow();
     expect(await autoMove(row, 'Junk', imap, MESSAGE_ID)).toBe(false);
     expect(imap.moveMessage.mock.calls[0][4]).toEqual({ expectRow: row });
-    expect(query.mock.calls.some(([sql]) => /DELETE|UPDATE/.test(sql))).toBe(false);
+    expect(query.mock.calls.some(([sql]) => /DELETE|SET folder/.test(sql))).toBe(false);
     expect(imap._unguardMoveUid).toHaveBeenCalled();
   });
 });

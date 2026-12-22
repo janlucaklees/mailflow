@@ -40,6 +40,8 @@ describe('PATCH /api/mail/messages/:id/category (#489)', () => {
     const response = await patch('primary');
     expect(response.status).toBe(200);
     expect(query.mock.calls[0][1]).toEqual(['primary', ID, 'user-1']);
+    // Marked as the user's, so background AI categorization leaves it alone.
+    expect(query.mock.calls[0][0]).toContain("category_source = 'user'");
   });
 
   it('stores the other categories as before and rejects unknown ones', async () => {

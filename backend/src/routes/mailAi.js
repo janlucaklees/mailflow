@@ -13,9 +13,10 @@ router.use(requireAuth);
 router.get('/status', async (req, res) => {
   const configured = Boolean(await getMailAiConfig());
   const status = await getMailAiQueueStatus();
-  const { rows } = await query('SELECT is_admin FROM users WHERE id = $1', [req.session.userId]);
+  const { rows } = await query('SELECT is_admin, ai_enabled FROM users WHERE id = $1', [req.session.userId]);
   // The error can quote the server or name its address, which only an admin sets up.
-  res.json({ configured, ...status, lastError: rows[0]?.is_admin ? status.lastError : null });
+  // `allowed`: the admin's AI switch for this user, which categorization follows.
+  res.json({ configured, allowed: rows[0]?.ai_enabled === true, ...status, lastError: rows[0]?.is_admin ? status.lastError : null });
 });
 
 router.get('/config', requireAdmin, async (_req, res) => {

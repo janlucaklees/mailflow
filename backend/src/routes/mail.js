@@ -26,7 +26,7 @@ import { snippetFromBody, decodeMimeWords, parseRawHeaders, parseMailboxList, bu
 import { planArchiveDestinations } from '../services/archiveDestination.js';
 import { draftMessageSql, trashMessageSql, resolveTrashFolder, resolveAllTrashPaths, resolveAllDraftsPaths, resolveArchiveFolder, isAllMailFolder, insertFolderRow, resolveSpamFolder, resolveAllSpamPaths, getDeleteStrategy, adjustFolderCounts, fanOutReadToSiblings, fanOutStarToSiblings, fanOutBulkReadToSiblings, readCopyTargets, pushSeen } from '../utils/mailUtils.js';
 import { pluginRegistry } from '../plugins/registry.js';
-import { listMessages, LIST_SORTS, LIST_SORT_DIRS, NOT_PLACEHOLDER_SQL } from '../services/messageService.js';
+import { listMessages, LIST_SORTS, LIST_SORT_DIRS, NOT_HELD_SQL, NOT_PLACEHOLDER_SQL } from '../services/messageService.js';
 import { recordSyncSignal } from '../services/diagnosticsRing.js';
 import { resolveAccountScope } from '../services/unifiedInbox.js';
 import { validateHost } from '../services/hostValidation.js';
@@ -100,7 +100,7 @@ const RELOCATE_COPY_COLS = [
   'reply_to', 'in_reply_to', 'date', 'snippet', 'is_read', 'is_starred', 'has_attachments',
   'flags', 'body_html', 'body_text', 'attachments', 'thread_references', 'thread_id', 'is_bulk',
   'read_changed_at', 'star_changed_at', 'spam_score_sa', 'spam_score_ml', 'spam_verdict',
-  'spam_analyzed_at', 'spam_details', 'spam_user_override', 'category', 'list_unsubscribe',
+  'spam_analyzed_at', 'spam_details', 'spam_user_override', 'category', 'category_source', 'list_unsubscribe',
   'list_unsubscribe_post', 'unsubscribed_at', 'delivery_addresses', 'plugin_annotations',
   'sender_name', 'sender_email', 'forwarded_from_name', 'forwarded_from_email', 'forwarded_via',
   'bcc_addresses',
@@ -377,6 +377,8 @@ async function getThread(req, res, threadId) {
         WHERE m.is_deleted = false
           AND m.account_id = ANY($1)
           AND m.thread_key = $2
+          -- Not on screen yet, so deleting or moving the conversation must not take it along.
+          AND ${NOT_HELD_SQL}
         ORDER BY m.account_id,
                  m.message_id,
                  CASE WHEN m.folder = 'INBOX' THEN 0 ELSE 1 END,
@@ -1241,9 +1243,10 @@ router.post('/mark-all-read', async (req, res) => {
   if (!account) return res.status(404).json({ error: 'Account not found' });
   // Every row is stamped, read ones too, so a flag pull racing the IMAP write can't take them
   // back; was_read (the row before the update) picks out the ones this actually changed.
+  // New mail still held back for its checks has not been seen, so it stays unread.
   const marked = await query(`
     UPDATE messages m SET is_read = true, read_changed_at = NOW()
-      FROM (SELECT id, is_read AS was_read FROM messages WHERE account_id = $1 AND folder = $2) o
+      FROM (SELECT m.id, m.is_read AS was_read FROM messages m WHERE m.account_id = $1 AND m.folder = $2 AND ${NOT_HELD_SQL}) o
      WHERE m.id = o.id
      RETURNING m.id, m.uid, m.message_id, o.was_read`, [accountId, folder]);
   await query('UPDATE folders SET unread_count = 0 WHERE account_id = $1 AND path = $2', [accountId, folder])
@@ -2954,6 +2957,7 @@ router.get('/category-counts', async (req, res) => {
       AND m.folder = 'INBOX'
       AND m.is_deleted = false
       AND ${NOT_PLACEHOLDER_SQL}
+      AND ${NOT_HELD_SQL}
     GROUP BY COALESCE(m.category, 'primary')
   `, [scopedIds]);
 
@@ -2984,7 +2988,7 @@ router.patch('/messages/:id/category', async (req, res) => {
   // NULL rows) and a re-synced row (COALESCE onto NULL) may still fill it in. Storing a chosen
   // Primary as NULL let either one move the message back out of Primary (#489).
   const result = await query(
-    `UPDATE messages SET category = $1
+    `UPDATE messages SET category = $1, category_source = 'user'
      FROM email_accounts a
      WHERE messages.id = $2
        AND messages.account_id = a.id
