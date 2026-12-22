@@ -137,6 +137,20 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
     expect((await read(await arrive({ subject: 'KAMAGRA' }))).spam_verdict).toBe('spam');
   });
 
+  it('does not move a message once the check is switched off for its account', async () => {
+    const id = await arrive();
+    const query = h.pool.query.bind(h.pool);
+    const spy = vi.spyOn(h.pool, 'query').mockImplementation(async (sql, params) => {
+      const result = await query(sql, params);
+      if (/^\s*UPDATE messages SET\s+spam_verdict = CASE/.test(sql)) await query('UPDATE email_accounts SET spam_ai_enabled = false');
+      return result;
+    });
+    await askModel();
+    spy.mockRestore();
+    expect(asked).toHaveLength(1);
+    expect(await read(id)).toMatchObject({ folder: 'INBOX', spam_verdict: 'spam' });
+  });
+
   it('looks again once the body is there, with the headers of the first look', async () => {
     const id = await arrive({}, { 'list-id': '<l.example>', 'list-unsubscribe': '<https://l.example/u>' });
     expect((await read(id)).spam_verdict).toBe('ham');
