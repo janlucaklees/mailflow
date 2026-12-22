@@ -4631,8 +4631,8 @@ describe('maybeClassifyNewMessage — antispam ingest hook', () => {
     mgr.maybeClassifyNewMessage({ id: 'acct', antispam_enabled: true }, 'msg-7', {});
     const facades = classifyAndTagMessage.mock.calls.map(call => call[1].imap);
 
-    const p1 = facades[0].moveMessage({ id: 'acct' }, 1, 'INBOX', 'Junk');
-    const p2 = facades[1].moveMessage({ id: 'acct' }, 2, 'INBOX', 'Junk');
+    const p1 = facades[0].oneMoveAtATime(() => facades[0].moveMessage({ id: 'acct' }, 1, 'INBOX', 'Junk'));
+    const p2 = facades[1].oneMoveAtATime(() => facades[1].moveMessage({ id: 'acct' }, 2, 'INBOX', 'Junk'));
     await new Promise(r => setTimeout(r, 0));
     // Only the first move reached the pool: the second is waiting for the slot, so a
     // burst of classified messages cannot fan out concurrent moves (and overflow logins).
@@ -4655,10 +4655,10 @@ describe('maybeClassifyNewMessage — antispam ingest hook', () => {
     mgr.maybeClassifyNewMessage({ id: 'acct', antispam_enabled: true }, 'msg-8', {});
     const { imap } = classifyAndTagMessage.mock.calls[0][1];
 
-    await expect(imap.moveMessage({ id: 'acct' }, 1, 'INBOX', 'Junk')).rejects.toThrow('IMAP down');
+    await expect(imap.oneMoveAtATime(() => imap.moveMessage({ id: 'acct' }, 1, 'INBOX', 'Junk'))).rejects.toThrow('IMAP down');
     expect(mgr._autoMoveSem.activeCount('acct')).toBe(0);
     // A failed move must not wedge the account: the next one goes through.
-    await expect(imap.moveMessage({ id: 'acct' }, 2, 'INBOX', 'Junk')).resolves.toBe(42);
+    await expect(imap.oneMoveAtATime(() => imap.moveMessage({ id: 'acct' }, 2, 'INBOX', 'Junk'))).resolves.toBe(42);
     move.mockRestore();
   });
 });

@@ -9,9 +9,18 @@
 
 import { attachmentsWithContained } from './attachmentExtensions.js';
 
-const INVOICE_RE = /rechnung|invoice|mahnung|zahlungserinnerung|zahlungsaufforderung|zahlungsavis|quittung|faktura|(?<!\p{L})(?:bill|billing|receipt|remittance|payment advice|facture|fattura|factura)(?!\p{L})/iu;
+const INVOICE_RE = /(?<!be|hoch)rechnung(?!sprüf|spruef|swesen)|invoice|mahnung|zahlungserinnerung|zahlungsaufforderung|zahlungsavis|quittung|faktura|(?<!\p{L})(?:bill|billing|receipt|remittance|payment advice|facture|fattura|factura)(?!\p{L})/iu;
+// In a subject these are too common in mail about something else ("Billing integration report").
+const LOOSE_WORDS_RE = /(?<!\p{L})(?:bill|billing|receipt|remittance)(?!\p{L})/giu;
 const HTML_EXTENSIONS = new Set(['html', 'htm', 'shtml', 'xhtml', 'mht', 'mhtml', 'svg']);
-const HTML_TYPES = new Set(['text/html', 'application/xhtml+xml', 'image/svg+xml']);
+const HTML_TYPES = new Set(['text/html', 'application/xhtml+xml']);
+// What a real invoice comes as.
+const DOCUMENT_RE = /\.(?:pdf|xml|docx?|xlsx?|odt|ods)$/i;
+// Forwarding services that put their own address in From and keep the display name.
+const RELAY_DOMAINS = new Set([
+  'simplelogin.co', 'simplelogin.com', 'simplelogin.fr', 'slmail.me', 'aleeas.com', 'anonaddy.com', 'anonaddy.me', 'addy.io',
+  'duck.com', 'mozmail.com', 'appleid.com',
+]);
 
 // Words that can follow a brand without making it another organisation: "PayPal Kundenservice",
 // "Telekom Deutschland GmbH". "Telekom Baskets Bonn" keeps "baskets bonn" and is left alone.
@@ -109,9 +118,16 @@ function htmlInvoice(email) {
     const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase();
     return ext ? HTML_EXTENSIONS.has(ext) : HTML_TYPES.has(String(a?.type || a?.contentType || '').toLowerCase());
   });
-  if (!files.length) return false;
-  return INVOICE_RE.test(String(email.subject || ''))
-    || files.some(a => INVOICE_RE.test(String(a.filename || a.name || '')));
+  const nameOf = a => String(a?.filename || a?.name || '').trim();
+  const invoice = { name: 'HTML_INVOICE', weight: 1, decisive: true };
+  if (files.some(a => INVOICE_RE.test(nameOf(a)))) return invoice;
+  // An SVG that is not named as the invoice is most likely a logo.
+  if (!files.some(a => !/\.svg$/i.test(nameOf(a)))) return null;
+  const subject = String(email.subject || '');
+  if (!INVOICE_RE.test(subject)) return null;
+  const certain = INVOICE_RE.test(subject.replace(LOOSE_WORDS_RE, ' '))
+    && !attachmentsWithContained(email.attachments).some(a => DOCUMENT_RE.test(nameOf(a)) || /\/pdf$/i.test(String(a?.type || a?.contentType || '')));
+  return certain ? invoice : { name: 'HTML_INVOICE', weight: 0.4 };
 }
 
 function brandCheck(email, { mailingList }) {
@@ -122,10 +138,21 @@ function brandCheck(email, { mailingList }) {
   // A domain that carries the brand's name may be the brand's own, one this list lacks, as easily
   // as a lookalike. A bulk mail may come through the brand's mailing provider. Neither is certain.
   const carriesName = brand.aliases.some(alias => domain.includes(alias.replace(/[^a-z0-9]/g, '')));
-  const certain = !brand.manyDomains && !brand.soft?.includes(sender) && !carriesName && !mailingList;
+  // A forwarding service keeps the name but not the address, some as alias+service=brand.com@relay.
+  const local = String(email.from).slice(0, String(email.from).lastIndexOf('@')).toLowerCase();
+  const relayed = RELAY_DOMAINS.has(sender) || brand.domains.some(d => local.endsWith(`=${d}`));
+  const certain = !brand.manyDomains && !brand.soft?.includes(sender) && !carriesName && !mailingList && !relayed;
   return certain
     ? { name: 'BRAND_SENDER_MISMATCH', weight: 1, decisive: true, claimed: brand.name }
     : { name: 'BRAND_SENDER_UNCONFIRMED', weight: 0.4, claimed: brand.name };
+}
+
+/** Whether the display name shows the claimed sender while the address has nothing of that name. */
+export function claimedNameMissingFromDomain(claimed, { fromName, from }) {
+  const domain = domainOf(from);
+  const shown = new Set(wordsOf(fold(fromName)));
+  const names = wordsOf(fold(claimed)).filter(word => word.length >= 3 && !FILLER_WORDS.has(word));
+  return Boolean(domain) && names.some(word => shown.has(word)) && !names.some(word => domain.includes(word));
 }
 
 // "service@paypal.com" <x@other.example>: many clients show only the name.
@@ -143,7 +170,8 @@ function displayAddressMismatch(email) {
 export function checkClaims(email, { knownSender = false, mailingList = false } = {}) {
   if (knownSender) return [];
   const fired = [];
-  if (htmlInvoice(email)) fired.push({ name: 'HTML_INVOICE', weight: 1, decisive: true });
+  const invoice = htmlInvoice(email);
+  if (invoice) fired.push(invoice);
   const brand = brandCheck(email, { mailingList });
   if (brand) fired.push(brand);
   if (!mailingList && displayAddressMismatch(email)) fired.push({ name: 'DISPLAY_ADDRESS_MISMATCH', weight: 0.5 });

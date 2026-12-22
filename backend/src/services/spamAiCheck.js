@@ -96,9 +96,13 @@ export async function askAboutSpam(email, options) {
   };
 }
 
-/** @returns {{ spam: boolean, move: boolean }} */
-export function judge(answer, { rulesScore = 0 } = {}) {
+/**
+ * `claimContradicted`: the headers themselves show the claimed sender and a domain without its name
+ * (see claimedNameMissingFromDomain). The model's own word for it is not enough to move a message.
+ * @returns {{ spam: boolean, move: boolean }}
+ */
+export function judge(answer, { rulesScore = 0, claimContradicted = false } = {}) {
   const spam = answer.spam && answer.confidence >= AI_SPAM_CONFIDENCE;
-  const backedUp = answer.senderFits === 'no' || rulesScore >= 0.3;
+  const backedUp = (answer.senderFits === 'no' && claimContradicted) || rulesScore >= 0.3;
   return { spam, move: spam && answer.confidence >= AI_MOVE_CONFIDENCE && backedUp };
 }

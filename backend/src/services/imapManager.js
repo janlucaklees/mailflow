@@ -2836,10 +2836,10 @@ const COPY_IDENTITY = { uid: true, envelope: true, size: true };
 
 // The server copies at `range` in the selected mailbox, by uid, or null when the FETCH fails. An
 // unsolicited FETCH (a flag change) carries no envelope and is not one.
-async function fetchCopies(client, range) {
+async function fetchCopies(client, range, fields = COPY_IDENTITY) {
   try {
     const copies = new Map();
-    for await (const msg of client.fetch(range, COPY_IDENTITY, { uid: true })) {
+    for await (const msg of client.fetch(range, fields, { uid: true })) {
       if (msg.envelope) copies.set(msg.uid, msg);
     }
     return copies;
@@ -2882,13 +2882,21 @@ async function fetchArrivals(client, toFolder, uidNext) {
 // it: in the destination it can belong to another message, which every later action on the row
 // would then reach (#665). So the message is FETCHed before the move and found among the
 // destination's arrivals afterwards, on the same session (pairMovedCopies).
-async function moveOneUid(client, uid, fromFolder, toFolder) {
+// With expectRow, a row of the messages table, resolves false, having moved nothing, when the uid no
+// longer holds that row's message (see isRowsMessage).
+async function moveOneUid(client, uid, fromFolder, toFolder, { expectRow } = {}) {
   const follow = !client.capabilities?.has('UIDPLUS');
   let result;
   let uidNext = null;
   let before = null;
   const lock = await client.getMailboxLock(fromFolder);
   try {
+    if (expectRow) {
+      const copies = await fetchCopies(client, String(uid), { ...COPY_IDENTITY, internalDate: true });
+      if (!copies) throw new Error('the message could not be checked before the move');
+      const copy = copies.get(Number(uid));
+      if (!copy || !isRowsMessage(expectRow, copy)) return false;
+    }
     if (follow) {
       uidNext = await uidNextOf(client, toFolder);
       if (uidNext != null) before = await fetchCopies(client, String(uid));
@@ -5143,19 +5151,20 @@ export class ImapManager {
   spamMoveFacade(account) {
     return {
       // Serialized per account (AUTO_MOVE_MAX_CONCURRENT_PER_ACCOUNT): the
-      // classification above keeps running concurrently, only the IMAP move is
+      // classification above keeps running concurrently, only the move is
       // queued, so a burst of classified messages cannot fan out that many
-      // moves — and fresh overflow logins — at the provider.
-      moveMessage: async (acct, uid, fromFolder, toFolder) => {
-        const key = acct?.id || account.id;
-        await this._autoMoveSem.acquire(key, { timeoutMs: AUTO_MOVE_QUEUE_TIMEOUT_MS });
+      // moves — and fresh overflow logins — at the provider. The slot covers the
+      // database update too, so the next move of the same message sees it.
+      oneMoveAtATime: async (move) => {
+        await this._autoMoveSem.acquire(account.id, { timeoutMs: AUTO_MOVE_QUEUE_TIMEOUT_MS });
         try {
-          return await this.moveMessage(acct, uid, fromFolder, toFolder);
+          return await move();
         } finally {
-          this._autoMoveSem.release(key);
+          this._autoMoveSem.release(account.id);
         }
       },
       // With this account's full row, which the pool needs to log in.
+      moveMessage: (_acct, ...args) => this.moveMessage(account, ...args),
       syncFolderOnDemand: (_acct, folder, options) => this.syncFolderOnDemand(account, folder, options),
       broadcast: (...args) => this.broadcast(...args),
       _guardMoveUid: (...args) => this._guardMoveUid(...args),
@@ -8155,9 +8164,9 @@ export class ImapManager {
     }
   }
 
-  async moveMessage(account, uid, fromFolder, toFolder) {
+  async moveMessage(account, uid, fromFolder, toFolder, opts) {
     try {
-      return await withFreshClient(account, client => moveOneUid(client, uid, fromFolder, toFolder));
+      return await withFreshClient(account, client => moveOneUid(client, uid, fromFolder, toFolder, opts));
     } catch (err) {
       console.error(`moveMessage failed: uid=${uid}:`, err.message);
       throw err;

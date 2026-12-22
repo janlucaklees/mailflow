@@ -221,4 +221,56 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
     expect(await read(id)).toMatchObject({ folder: 'INBOX', spam_verdict: 'spam' });
     expect(facade.moveMessage).not.toHaveBeenCalled();
   });
+
+  it('tries a failed move again without asking the model again', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const id = await arrive();
+    facade.moveMessage.mockRejectedValueOnce(new Error('IMAP down'));
+    await askModel();
+    expect(await read(id)).toMatchObject({ folder: 'INBOX', spam_verdict: 'spam' });
+    await askModel();
+    expect(await read(id)).toMatchObject({ folder: 'Junk', spam_verdict: 'spam' });
+    expect(asked).toHaveLength(1);
+  });
+
+  it('does not move what the user cleared while the move waited its turn', async () => {
+    const id = await arrive();
+    facade.oneMoveAtATime = async (move) => {
+      await db(`UPDATE messages SET spam_user_override = 'ham', spam_verdict = 'ham' WHERE id = $1`, [id]);
+      return move();
+    };
+    try { await askModel(); } finally { delete facade.oneMoveAtATime; }
+    expect(asked).toHaveLength(1);
+    expect(facade.moveMessage).not.toHaveBeenCalled();
+    expect(await read(id)).toMatchObject({ folder: 'INBOX', spam_verdict: 'ham' });
+  });
+
+  it('marks, but does not move, when only the text makes the claim', async () => {
+    aiAnswer = { ...aiAnswer, claimed_sender: 'Sparkasse' };
+    const id = await arrive({ from_name: 'Notifications' });
+    await askModel();
+    expect(await read(id)).toMatchObject({ folder: 'INBOX', spam_verdict: 'spam' });
+  });
+
+  it('does not let a late second look undo what the model decided', async () => {
+    const id = await arrive();
+    const query = h.pool.query.bind(h.pool);
+    let raced = false;
+    // The model's verdict lands between the second look's reading and its writing.
+    const spy = vi.spyOn(h.pool, 'query').mockImplementation(async (sql, params) => {
+      if (!raced && sql.includes('spam_analyzed_at = NOW()')) { raced = true; await askModel(); }
+      return query(sql, params);
+    });
+    try { await classifyAndTagMessage(id, { recheck: true, imap: facade }); } finally { spy.mockRestore(); }
+    expect(raced).toBe(true);
+    expect(await read(id)).toMatchObject({ folder: 'Junk', spam_verdict: 'spam', spam_details: { method: 'ai', ai: { spam: true } } });
+  });
+
+  it('keeps the model\'s answer through a second look', async () => {
+    aiAnswer = { ...aiAnswer, spam: false };
+    const id = await arrive();
+    await askModel();
+    await storeBody(id, 'Hallo');
+    expect((await read(id)).spam_details.ai).toMatchObject({ spam: false });
+  });
 });
