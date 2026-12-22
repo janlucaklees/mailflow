@@ -1,4 +1,4 @@
-import { publicFolderCounts, statusIntervalMs } from '../services/folderStatus.js';
+import { publicFolderCounts } from '../services/folderStatus.js';
 import { Router } from 'express';
 import { query } from '../services/db.js';
 import { requireAuth } from '../middleware/auth.js';
@@ -556,7 +556,7 @@ router.delete('/:id/aliases/:aliasId', async (req, res) => {
 
 router.get('/:id/folders', async (req, res) => {
   const { id } = req.params;
-  const account = await findOwnedAccount(req.session.userId, id, { columns: 'id, imap_host, oauth_provider' });
+  const account = await findOwnedAccount(req.session.userId, id, { columns: 'id, user_id, imap_host, oauth_provider' });
   if (!account) return res.status(404).json({ error: 'Account not found' });
 
   const result = await query(
@@ -565,7 +565,7 @@ router.get('/:id/folders', async (req, res) => {
   );
   // Freshness depends on how long this account's rotation takes, so every row needs the count.
   const selectableFolders = result.rows.filter(row => !row.no_select).length;
-  const intervalMs = statusIntervalMs(account);
+  const intervalMs = imapManager.statusIntervalMsFor?.(account);
   res.json(result.rows.map(row => publicFolderCounts(row, Date.now(), { selectableFolders, intervalMs })));
 });
 

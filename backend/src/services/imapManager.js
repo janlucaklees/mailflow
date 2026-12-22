@@ -1,5 +1,5 @@
 import { notifyMessageRowsDeleted } from './messageRowsDeleted.js';
-import { FolderStatusMonitor, checkpointFolderStatus } from './folderStatus.js';
+import { FolderStatusMonitor, checkpointFolderStatus, statusIntervalMs, statusIntervalChoice } from './folderStatus.js';
 import { extractImapError } from './imapError.js';
 import { recordUnfetchable, suppressedUids, clearUnfetchable, hasRealGap, UNFETCHABLE_ATTEMPT_THRESHOLD, UNFETCHABLE_RETRY_AFTER_MS } from './unfetchableUids.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -3054,10 +3054,14 @@ export class ImapManager {
       withClient: (account, fn) => this._withCountClient(account, fn),
       enqueueSync: (account, path, status) => this._queueObservedFolder(account, path, status),
       broadcast: (event, userId) => this.broadcast(event, userId),
+      intervalFor: account => this.statusIntervalMsFor(account),
     });
     this._folderStatusTimer = setInterval(() => {
       query("SELECT * FROM email_accounts WHERE enabled AND protocol='imap'")
-        .then(({ rows }) => { for (const account of rows) this.folderStatusMonitor.refresh(account).catch(() => {}); })
+        .then(async ({ rows }) => {
+          await this._loadStatusIntervals(rows.map(account => account.user_id));
+          for (const account of rows) this.folderStatusMonitor.refresh(account).catch(() => {});
+        })
         .catch(err => console.warn('Folder status scheduler:', err.message));
     }, 10000);
     this.connections = new Map();   // accountId -> ImapFlow (persistent sync connection)
@@ -3110,6 +3114,7 @@ export class ImapManager {
     this.connectingAccounts = new Set(); // prevent concurrent connectAccount calls for same account
     this.userSyncIntervalMs = new Map(); // userId -> interval ms (user-configurable)
     this.userFolderSyncIntervalMs = new Map(); // userId -> folder-structure sync ms (0 = never)
+    this.userStatusIntervalMs = new Map(); // userId -> folder count check ms (0 = the provider's own)
     this.lastFolderSyncAt = new Map(); // accountId -> last folder-structure sync timestamp
     this._pollOnlyAccounts = new Set(); // accountId — demoted to poll-only (no persistent IDLE) by the per-host connection budget (#379)
     this._idleMissStreak = new Map(); // accountId -> consecutive health checks seen NOT idling despite IDLE being enabled
@@ -4649,6 +4654,31 @@ export class ImapManager {
   // there are no timers to re-arm. 0 disables the periodic folder sync.
   updateFolderSyncIntervalForUser(userId, newMs) {
     this.userFolderSyncIntervalMs.set(userId, newMs);
+  }
+
+  statusIntervalMsFor(account) {
+    return this.userStatusIntervalMs.get(account.user_id) || statusIntervalMs(account);
+  }
+
+  // Called when a user changes how often their folder counts are checked.
+  updateStatusIntervalForUser(userId, newMs) {
+    this.userStatusIntervalMs.set(userId, newMs);
+    this.folderStatusMonitor.intervalChanged();
+  }
+
+  // The status scheduler runs for every enabled account from startup, signed in or not, so it
+  // cannot wait for connectAllForUser to load the preference: after a restart the accounts of
+  // a user who chose a longer interval would be checked too often until they opened the app.
+  async _loadStatusIntervals(userIds) {
+    const missing = [...new Set(userIds)].filter(id => id && !this.userStatusIntervalMs.has(id));
+    if (!missing.length) return;
+    const { rows } = await query("SELECT id, preferences->>'folderCountInterval' AS seconds FROM users WHERE id = ANY($1)", [missing]);
+    const chosen = new Map(rows.map(row => [row.id, row.seconds]));
+    for (const id of missing) {
+      // A preference saved while the query ran is newer than what it read.
+      if (this.userStatusIntervalMs.has(id)) continue;
+      this.userStatusIntervalMs.set(id, statusIntervalChoice(chosen.get(id)) * 1000);
+    }
   }
 
   scheduleCountRefresh(accountId, folders = []) {

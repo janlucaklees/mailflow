@@ -1,7 +1,7 @@
 import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
 vi.mock('./db.js', () => ({ query: vi.fn() }));
 import { query } from './db.js';
-import { validFolderStatus, observeFolder, folderNeedsSync, publicFolderCounts, FolderStatusMonitor, folderStaleMs, statusStaleMs, statusIntervalMs, STATUS_INTERVAL_MS, STATUS_FOLDER_BATCH, STATUS_STALE_MS } from './folderStatus.js';
+import { validFolderStatus, observeFolder, folderNeedsSync, publicFolderCounts, FolderStatusMonitor, folderStaleMs, statusStaleMs, statusIntervalMs, statusIntervalChoice, STATUS_INTERVAL_MS, STATUS_INTERVAL_CHOICES_S, STATUS_FOLDER_BATCH, STATUS_STALE_MS } from './folderStatus.js';
 const good = { messages: 10, unseen: 3, uidNext: 42, uidValidity: 8n, highestModseq: 9007199254740993n };
 beforeEach(() => { query.mockReset(); });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
@@ -299,5 +299,35 @@ describe('a provider can have its counts checked less often', () => {
     const sent = { ...inbox, path: 'Sent' };
     // 16 folders take three cycles to rotate.
     expect(publicFolderCounts(sent, 3 * intervalMs + 10000, { selectableFolders: 16, intervalMs }).counts_stale).toBe(false);
+  });
+});
+
+describe('the count check setting', () => {
+  it('offers nothing that would let the pooled session go quiet for five minutes', () => {
+    expect(STATUS_INTERVAL_CHOICES_S).toEqual([0, 60, 120, 240]);
+    for (const s of STATUS_INTERVAL_CHOICES_S) expect(s * 1000 + 10000).toBeLessThan(5 * 60000);
+  });
+
+  it('reads the old five and fifteen minute choices as the longest one, and junk as automatic', () => {
+    expect(['300', '900', '240', '120', '60', '0'].map(statusIntervalChoice)).toEqual([240, 240, 240, 120, 60, 0]);
+    expect([undefined, null, '5', 'often', '-60'].map(statusIntervalChoice)).toEqual([0, 0, 0, 0, 0]);
+  });
+
+  it('applies a changed interval at once, but not to an account that is failing', async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    query.mockImplementation(async sql => sql.includes('SELECT f.*') ? { rows: [{ path: 'INBOX' }] }
+      : sql.includes('nextval') ? { rows: [{ revision: '1', started_at: new Date(0) }] } : { rows: [{ id: 'f' }] });
+    const withClient = vi.fn(async (_a, fn) => fn({ status: async () => good }));
+    let ms = 240000;
+    const monitor = new FolderStatusMonitor({ withClient, enqueueSync: () => true, broadcast: vi.fn(), intervalFor: () => ms });
+    await monitor.refresh({ id: 'ok' });
+    expect(monitor.nextCheck.get('ok')).toBe(1_240_000);
+    withClient.mockRejectedValueOnce(new Error('refused'));
+    await monitor.refresh({ id: 'bad' });
+    ms = 60000;
+    monitor.intervalChanged();
+    expect(monitor.nextCheck.has('ok')).toBe(false);
+    expect(monitor.nextCheck.has('bad')).toBe(true);
   });
 });

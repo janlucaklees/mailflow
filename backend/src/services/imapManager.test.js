@@ -180,6 +180,50 @@ describe('live reply draft lookup', () => {
 
 // ── providerProfile — host detection ─────────────────────────────────────────
 
+describe('folder count check interval per user', () => {
+  const generic = { user_id: 'u1', imap_host: 'imap.example.com' };
+  const mxroute = { user_id: 'u1', imap_host: 'heracles.mxrouting.net' };
+  const arrange = () => {
+    const manager = Object.create(ImapManager.prototype);
+    manager.userStatusIntervalMs = new Map();
+    manager.folderStatusMonitor = { intervalChanged: vi.fn() };
+    return manager;
+  };
+
+  it('leaves it to the provider until the user chooses, and again on Auto', () => {
+    const manager = arrange();
+    const both = () => [generic, mxroute].map(a => manager.statusIntervalMsFor(a));
+    expect(both()).toEqual([60000, 240000]);
+    manager.updateStatusIntervalForUser('u1', 120000);
+    expect(both()).toEqual([120000, 120000]);
+    manager.updateStatusIntervalForUser('u1', 0);
+    expect(both()).toEqual([60000, 240000]);
+    expect(manager.folderStatusMonitor.intervalChanged).toHaveBeenCalledTimes(2);
+  });
+
+  it('loads the saved choice for users it has not seen, without waiting for them to sign in', async () => {
+    const manager = arrange();
+    query.mockResolvedValueOnce({ rows: [{ id: 'old', seconds: '900' }, { id: 'odd', seconds: '5' }] });
+    await manager._loadStatusIntervals(['old', 'old', 'odd', 'unset']);
+    expect(query.mock.calls.at(-1)[1]).toEqual([['old', 'odd', 'unset']]);
+    const of = user_id => manager.statusIntervalMsFor({ ...generic, user_id });
+    expect(['old', 'odd', 'unset'].map(of)).toEqual([240000, 60000, 60000]);
+    const calls = query.mock.calls.length;
+    await manager._loadStatusIntervals(['old', 'odd', 'unset']);
+    expect(query.mock.calls.length).toBe(calls);
+  });
+
+  it('keeps a choice saved while the stored one was being read', async () => {
+    const manager = arrange();
+    query.mockImplementationOnce(async () => {
+      manager.updateStatusIntervalForUser('u1', 120000);
+      return { rows: [{ id: 'u1', seconds: '60' }] };
+    });
+    await manager._loadStatusIntervals(['u1']);
+    expect(manager.statusIntervalMsFor(generic)).toBe(120000);
+  });
+});
+
 describe('providerProfile — host detection', () => {
   it.each([
     ['imap.gmail.com'],

@@ -1,5 +1,5 @@
 import { notifyMessageRowsDeleted } from '../services/messageRowsDeleted.js';
-import { statusIntervalMs, statusStaleMs } from '../services/folderStatus.js';
+import { statusStaleMs } from '../services/folderStatus.js';
 import { Router } from 'express';
 import { randomUUID } from 'crypto';
 import { createRequire } from 'module';
@@ -398,7 +398,7 @@ router.get('/thread/:threadId', (req, res) => getThread(req, res, req.params.thr
 
 // Counts are snapshots independently measured on the IMAP server, never cache tallies.
 router.get('/unread-counts', async (req, res) => {
-  const result = await query(`SELECT a.id AS account_id, a.include_in_unified_inbox, a.imap_host, a.oauth_provider,
+  const result = await query(`SELECT a.id AS account_id, a.user_id, a.include_in_unified_inbox, a.imap_host, a.oauth_provider,
       f.server_unread_count AS count, f.server_total_count, f.server_counts_at, f.server_count_revision, f.status_attempt_revision, f.status_error
     FROM email_accounts a LEFT JOIN folders f ON f.account_id=a.id AND f.path='INBOX'
     WHERE a.user_id=$1 AND a.enabled`, [req.session.userId]);
@@ -408,7 +408,7 @@ router.get('/unread-counts', async (req, res) => {
     const known = row.count != null && row.server_counts_at != null;
     const count = known ? Number(row.count) : null;
     byAccount[row.account_id] = count;
-    const staleAfterMs = statusStaleMs(statusIntervalMs(row));
+    const staleAfterMs = statusStaleMs(imapManager.statusIntervalMsFor?.(row));
     const stale = !known || !!row.status_error || Date.now() - new Date(row.server_counts_at).getTime() > staleAfterMs;
     snapshots[row.account_id] = { totalCount: known && row.server_total_count != null ? Number(row.server_total_count) : null, revision: row.server_count_revision || '0', attemptRevision: row.status_attempt_revision || row.server_count_revision || '0', observedAt: row.server_counts_at || null, stale, known, staleAfterMs };
     if (row.include_in_unified_inbox !== false) {

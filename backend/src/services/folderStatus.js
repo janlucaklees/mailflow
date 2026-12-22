@@ -7,6 +7,17 @@ export const STATUS_INTERVAL_MS = 60000;
 export function statusIntervalMs(account) {
   return providerProfile(account).statusIntervalMs ?? STATUS_INTERVAL_MS;
 }
+// What the "Folder count check" setting offers, in seconds; 0 leaves it to the provider. It ends
+// at four minutes because a pooled session that only ran these checks is closed after five quiet
+// ones, and every check would then log in again (statusIntervalMs in providers.js).
+export const STATUS_INTERVAL_CHOICES_S = [0, 60, 120, 240];
+// A stored choice as one the setting offers. It used to go up to fifteen minutes; someone who
+// picked such a value wanted few checks, so it counts as the longest one left.
+export function statusIntervalChoice(stored) {
+  const seconds = parseInt(stored);
+  if (seconds > 240) return 240;
+  return STATUS_INTERVAL_CHOICES_S.includes(seconds) ? seconds : 0;
+}
 // INBOX plus (BATCH - 1) rotating folders per cycle. The monitor query's LIMIT is bound from
 // this same constant so the poll width and the freshness maths can never drift apart.
 export const STATUS_FOLDER_BATCH = 6;
@@ -96,7 +107,8 @@ export async function checkpointFolderStatus(accountId, path, status) {
 }
 
 export class FolderStatusMonitor {
-  constructor({ withClient, enqueueSync, broadcast }) {
+  constructor({ withClient, enqueueSync, broadcast, intervalFor = statusIntervalMs }) {
+    this.intervalFor = intervalFor;
     this.withClient = withClient;
     this.enqueueSync = enqueueSync;
     this.broadcast = broadcast;
@@ -128,7 +140,7 @@ export class FolderStatusMonitor {
     // One asked for inside it is held until the interval is over rather than dropped: dropped,
     // the change it was for went unobserved until the next periodic cycle, up to a minute, and
     // the badge showed the count from before it (#701). A failing account keeps its backoff.
-    const earliest = (this.nextCheck.get(account.id) || 0) - statusIntervalMs(account) + 5000;
+    const earliest = (this.nextCheck.get(account.id) || 0) - this.intervalFor(account) + 5000;
     if (force && Date.now() < earliest) {
       if (!this.failures.get(account.id) && !this.heldForce.has(account.id)) {
         this.heldForce.set(account.id, setTimeout(() => {
@@ -145,8 +157,15 @@ export class FolderStatusMonitor {
     this.running.set(account.id, task);
     return task;
   }
+  // A changed interval applies from the next scheduler pass rather than after the old wait. A
+  // failing account keeps its backoff.
+  intervalChanged() {
+    for (const accountId of [...this.nextCheck.keys()]) {
+      if (!this.failures.get(accountId)) this.nextCheck.delete(accountId);
+    }
+  }
   async _refresh(account) {
-    const intervalMs = statusIntervalMs(account);
+    const intervalMs = this.intervalFor(account);
     this.nextCheck.set(account.id, Date.now() + intervalMs);
     let any = false, failed = false;
     const pending = this.changedFolders.get(account.id);
