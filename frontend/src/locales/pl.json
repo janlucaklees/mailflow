@@ -2275,6 +2275,8 @@
     "records": "rekordów",
     "howItWorks": "Jak to działa: Twoje ręczne oznaczenia „Oznacz jako spam” / „Nie spam” trenują model. Wiadomości sklasyfikowane automatycznie nigdy go nie douczają. Reguły są zawsze aktywne; model ML dołącza od 50 rekordów.",
     "badgeLabel": "spam",
+    "unsureLabel": "możliwy spam",
+    "unsureTitle": "To może być spam — kliknij, aby zobaczyć szczegóły",
     "badgeTitle": "Automatycznie sklasyfikowano jako spam — kliknij, aby zobaczyć szczegóły",
     "explainTitle": "Dlaczego oznaczono to jako spam?",
     "explainVerdict": "Werdykt",
@@ -2287,7 +2289,9 @@
     },
     "method": {
       "rules": "Reguły",
-      "blended": "Reguły + ML"
+      "blended": "Reguły + ML",
+      "ai": "AI (model językowy)",
+      "claims": "Weryfikacja nadawcy"
     },
     "rulesFiredTitle": "Aktywowane reguły",
     "noRulesFired": "Nie aktywowano żadnej reguły",
@@ -2295,7 +2299,26 @@
     "noMlTokens": "Brak tokenów ML",
     "conversationMovedToSpam": "Konwersacja przeniesiona do spamu",
     "nothingFromAccount": "W tej konwersacji nie ma nic z tego konta do oznaczenia jako spam",
-    "nothingInConversation": "W tej konwersacji nie ma nic do oznaczenia jako spam"
+    "nothingInConversation": "W tej konwersacji nie ma nic do oznaczenia jako spam",
+    "ai": {
+      "title": "Sprawdzanie przez AI",
+      "help": "Wiadomości, których reguły nie potrafią rozstrzygnąć, czyta model językowy na Twoim własnym serwerze. Porównuje, za kogo podaje się nadawca, z rzeczywistym pochodzeniem wiadomości.",
+      "mode": {
+        "off": "Wyłączone",
+        "tag": "Oznaczaj podejrzane i zostawiaj w odebranych",
+        "move": "Przenoś spam do folderu spamu, a niepewne oznaczaj w odebranych"
+      },
+      "noServer": "Nie skonfigurowano jeszcze serwera AI, więc nic nie jest sprawdzane.",
+      "waiting": "Wiadomości czekające na sprawdzenie: {{n}}",
+      "serverHelp": "Dla wszystkich użytkowników. Działa każdy serwer zgodny z OpenAI, na przykład Ollama. Treść przychodzącej poczty jest wysyłana na ten adres. Serwer we własnej sieci wymaga zezwolenia na prywatne hosty w sekcji Bezpieczeństwo.",
+      "baseUrl": "Adres serwera",
+      "model": "Nazwa modelu",
+      "apiKey": "Klucz API (opcjonalny)",
+      "test": "Sprawdź połączenie",
+      "testOk": "Serwer odpowiedział po {{seconds}} s",
+      "explainTitle": "Ocena AI",
+      "claimed": "Podaje się za"
+    }
   },
   "contacts": {
     "title": "Kontakty",

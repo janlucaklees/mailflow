@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useStore } from '../store/index.js';
 import { spamApi } from '../utils/spamApi.js';
+import SpamAiSettings from './SpamAiSettings.jsx';
 import { formatDateTime } from '../utils/formatDate.js';
 
 // Antispam settings panel (v0.2) — mounted as the "Antispam" tab in AdminPanel.
@@ -192,6 +193,8 @@ export default function SpamSettings() {
         </div>
       </Row>
 
+      <SpamAiSettings mode={status.aiMode} onModeSaved={aiMode => setStatus({ ...status, aiMode })} />
+
       {/* Thresholds */}
       <div style={{ borderTop: '1px solid var(--border-subtle)', marginTop: 8 }}>
         <Row label={t('spam.thresholdsTitle')} help={t('spam.thresholdsHelp')}>
@@ -201,11 +204,14 @@ export default function SpamSettings() {
               <Slider min={0.5} max={0.99} value={thresholds.spamThreshold}
                 onChange={v => setThresholds({ ...thresholds, spamThreshold: v })} />
             </div>
-            <div>
-              <div style={{ fontSize: 13, marginBottom: 2 }}>{t('spam.autoMoveThreshold')}</div>
-              <Slider min={0.7} max={0.99} value={thresholds.autoMoveThreshold}
-                onChange={v => setThresholds({ ...thresholds, autoMoveThreshold: v })} />
-            </div>
+            {/* When all spam is moved, there is no second threshold to pass. */}
+            {status.aiMode !== 'move' && (
+              <div>
+                <div style={{ fontSize: 13, marginBottom: 2 }}>{t('spam.autoMoveThreshold')}</div>
+                <Slider min={0.7} max={0.99} value={thresholds.autoMoveThreshold}
+                  onChange={v => setThresholds({ ...thresholds, autoMoveThreshold: v })} />
+              </div>
+            )}
           </div>
           <button type="button" onClick={saveThresholds} disabled={saving}
             style={primaryBtn}>

@@ -46,6 +46,8 @@ import carddavRouter from './routes/carddav.js';
 import carddavAccountRouter from './routes/carddavAccount.js';
 import { startCardavScheduler } from './services/carddavSync.js';
 import { start as startSpamScheduler } from './services/spamScheduler.js';
+import { startMailAiQueue } from './services/mailAiQueue.js';
+import mailAiRoutes from './routes/mailAi.js';
 import { encryptExistingCredentials, query } from './services/db.js';
 import { runMigrations } from './services/migrations.js';
 import { closeRegistrationBeforeFirstUser } from './services/firstUserRegistration.js';
@@ -164,6 +166,7 @@ app.use('/api/accounts', accountRoutes);
 // router's own :id routes to avoid path shadowing; shares the namespace).
 app.use('/api/accounts', accountSpamRouter);
 app.use('/api/spam', spamRoutes);
+app.use('/api/mail-ai', mailAiRoutes);
 app.use('/api/mail', mailRoutes);
 app.use('/api/mail', sendRoutes);
 app.use('/api/mail', draftRoutes);
@@ -276,6 +279,9 @@ startCardavScheduler();
 
 // Nightly anti-spam model retrains, staggered per-user across 24h.
 startSpamScheduler();
+
+// Background AI checks of received mail; idle until an AI server is configured for them.
+startMailAiQueue(imapManager);
 
 // Re-connect all enabled IMAP accounts on startup with bounded concurrency so a
 // large user base doesn't hammer IMAP servers and the DB connection pool at once.

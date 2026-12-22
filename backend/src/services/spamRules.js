@@ -224,7 +224,7 @@ function hasAuthHeader(headers, trustedAuthservIds) {
   return hasTrustedAuthResults(headers || [], trustedAuthservIds);
 }
 
-function hasMailingListHeaders(headers) {
+export function hasMailingListHeaders(headers) {
   const map = listOfHeaders(headers);
   const listId = (map['list-id'] || '').trim();
   const listUnsub = (map['list-unsubscribe'] || '').trim();
@@ -306,8 +306,10 @@ const RULES = [
   {
     name: 'FROM_REPLYTO_MISMATCH',
     weight: 0.4,
-    test: (email) => {
+    test: (email, ctx) => {
       if (!email.replyTo) return false; // absent Reply-To: not a mismatch
+      // Lists and newsletter services answer to an address of their own as a matter of course.
+      if (hasMailingListHeaders(ctx.headers)) return false;
       const from = registrableDomain(extractDomain(email.from));
       const replyTo = registrableDomain(extractDomain(email.replyTo));
       return Boolean(from && replyTo && from !== replyTo);

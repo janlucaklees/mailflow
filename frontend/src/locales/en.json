@@ -2252,6 +2252,8 @@
     "records": "records",
     "howItWorks": "How it works: your manual Mark as spam / Not spam choices train the model. Auto-classified messages never re-train it. Rules are always on; the ML model joins once you have 50+ training records.",
     "badgeLabel": "SPAM INDEX",
+    "unsureLabel": "Possible spam",
+    "unsureTitle": "This may be spam — click for details",
     "badgeTitle": "Auto-classified as spam — click for details",
     "explainTitle": "Why was this marked as spam?",
     "explainVerdict": "Verdict",
@@ -2264,7 +2266,9 @@
     },
     "method": {
       "rules": "Rules",
-      "blended": "Rules + ML"
+      "blended": "Rules + ML",
+      "ai": "AI",
+      "claims": "Sender check"
     },
     "rulesFiredTitle": "Rules that fired",
     "noRulesFired": "No rules fired",
@@ -2272,7 +2276,26 @@
     "noMlTokens": "No ML tokens",
     "conversationMovedToSpam": "Conversation moved to Spam",
     "nothingFromAccount": "Nothing from this account to mark as spam in this conversation",
-    "nothingInConversation": "Nothing to mark as spam in this conversation"
+    "nothingInConversation": "Nothing to mark as spam in this conversation",
+    "ai": {
+      "title": "AI check",
+      "help": "Messages the rules cannot settle are read by a language model on your own server. It compares who a message claims to be from with where it really came from.",
+      "mode": {
+        "off": "Off",
+        "tag": "Mark suspected spam, leave it in the inbox",
+        "move": "Move spam to the spam folder, mark uncertain cases in the inbox"
+      },
+      "noServer": "No AI server is set up yet, so nothing is checked.",
+      "waiting": "{{n}} messages are waiting to be checked",
+      "serverHelp": "For all users. Any OpenAI-compatible server works, such as Ollama. The text of incoming mail is sent to this address. A server in your own network needs private hosts allowed under Security.",
+      "baseUrl": "Server address",
+      "model": "Model name",
+      "apiKey": "API key (optional)",
+      "test": "Test connection",
+      "testOk": "The server answered after {{seconds}} s",
+      "explainTitle": "AI assessment",
+      "claimed": "Claims to be from"
+    }
   },
   "contacts": {
     "title": "Contacts",

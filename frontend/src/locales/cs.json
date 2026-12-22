@@ -1192,6 +1192,8 @@
     "records": "záznamů",
     "howItWorks": "Jak to funguje: vaše ruční volby „Označit jako spam“ / „Není spam“ trénují model. Automaticky klasifikované zprávy ho nikdy nepřeškolují. Pravidla jsou vždy aktivní; ML model se přidá od 50 záznamů.",
     "badgeLabel": "spam",
+    "unsureLabel": "možný spam",
+    "unsureTitle": "Může jít o spam — kliknutím zobrazíte podrobnosti",
     "badgeTitle": "Automaticky klasifikováno jako spam — kliknutím zobrazíte podrobnosti",
     "explainTitle": "Proč bylo označeno jako spam?",
     "explainVerdict": "Verdikt",
@@ -1204,7 +1206,9 @@
     },
     "method": {
       "rules": "Pravidla",
-      "blended": "Pravidla + ML"
+      "blended": "Pravidla + ML",
+      "ai": "AI (jazykový model)",
+      "claims": "Kontrola odesílatele"
     },
     "rulesFiredTitle": "Aktivovaná pravidla",
     "noRulesFired": "Neaktivovalo se žádné pravidlo",
@@ -1212,7 +1216,26 @@
     "noMlTokens": "Žádné ML tokeny",
     "conversationMovedToSpam": "Konverzace přesunuta do spamu",
     "nothingFromAccount": "V této konverzaci není z tohoto účtu nic k označení jako spam",
-    "nothingInConversation": "V této konverzaci není nic k označení jako spam"
+    "nothingInConversation": "V této konverzaci není nic k označení jako spam",
+    "ai": {
+      "title": "Kontrola pomocí AI",
+      "help": "Zprávy, které pravidla nedokážou rozhodnout, přečte jazykový model na vašem vlastním serveru. Porovná, od koho zpráva údajně je, s tím, odkud skutečně přišla.",
+      "mode": {
+        "off": "Vypnuto",
+        "tag": "Označit podezřelé a nechat v doručené poště",
+        "move": "Přesouvat spam do složky spamu, nejisté případy označit v doručené poště"
+      },
+      "noServer": "Zatím není nastaven žádný server AI, proto se nic nekontroluje.",
+      "waiting": "Na kontrolu čeká zpráv: {{n}}",
+      "serverHelp": "Pro všechny uživatele. Funguje každý server kompatibilní s OpenAI, například Ollama. Text příchozí pošty se odesílá na tuto adresu. Server ve vlastní síti vyžaduje povolit soukromé hostitele v části Zabezpečení.",
+      "baseUrl": "Adresa serveru",
+      "model": "Název modelu",
+      "apiKey": "Klíč API (nepovinný)",
+      "test": "Vyzkoušet připojení",
+      "testOk": "Server odpověděl po {{seconds}} s",
+      "explainTitle": "Hodnocení AI",
+      "claimed": "Vydává se za"
+    }
   },
   "todoist": {
     "title": "Vytvořit úkol v Todoistu",

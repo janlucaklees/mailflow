@@ -73,7 +73,8 @@ function persistedVerdict() {
 beforeEach(() => {
   query.mockReset();
   getModelForUser.mockReset();
-  query.mockResolvedValue({ rows: [] });
+  // The message is still where it was when the move's turn comes.
+  query.mockImplementation(async sql => ({ rows: sql.startsWith('SELECT 1 FROM messages') ? [{}] : [] }));
 });
 
 describe('classifyAndTagMessage — gate rules', () => {
@@ -156,7 +157,7 @@ describe('classifyAndTagMessage — scenario 2: active user moves spam', () => {
       expect(result.moved).toBe(true);
       expect(imap.moveMessage).toHaveBeenCalledWith(
         expect.objectContaining({ id: ACCOUNT_ID }),
-        100, 'INBOX', 'Junk',
+        100, 'INBOX', 'Junk', { expectRow: expect.objectContaining({ id: MESSAGE_ID }) },
       );
     });
 
@@ -322,7 +323,7 @@ describe('autoMove deletion notifications', () => {
   it.each([null, 500])('reports actual removed keys for destination UID %s', async newUid => {
     const source = messageRow({ thread_key: 'deleted-source' });
     const removed = { account_id: ACCOUNT_ID, folder: newUid == null ? 'INBOX' : 'Junk', thread_key: newUid == null ? source.thread_key : 'deleted-thread' };
-    query.mockResolvedValueOnce({ rows: [removed] }).mockResolvedValueOnce({ rows: [] });
+    query.mockResolvedValueOnce({ rows: [{}] }).mockResolvedValueOnce({ rows: [removed] }).mockResolvedValueOnce({ rows: [] });
     const imap = imapFacade();
     imap.moveMessage.mockResolvedValue(newUid);
     imap.syncFolderOnDemand = vi.fn(async () => {});
@@ -334,6 +335,25 @@ describe('autoMove deletion notifications', () => {
         account: { id: ACCOUNT_ID, user_id: USER_ID }, folder: removed.folder, threadKeys: [removed.thread_key],
       });
     } finally { hook.mockRestore(); }
+  });
+});
+
+describe('autoMove of a message that changed while it waited', () => {
+  it('moves nothing when the row is gone, judged or elsewhere', async () => {
+    query.mockResolvedValue({ rows: [] });
+    const imap = imapFacade();
+    expect(await autoMove(messageRow(), 'Junk', imap, MESSAGE_ID)).toBe(false);
+    expect(imap.moveMessage).not.toHaveBeenCalled();
+  });
+
+  it('keeps the row when the server has another message, or none, at that uid', async () => {
+    const imap = imapFacade();
+    imap.moveMessage.mockResolvedValue(false);
+    const row = messageRow();
+    expect(await autoMove(row, 'Junk', imap, MESSAGE_ID)).toBe(false);
+    expect(imap.moveMessage.mock.calls[0][4]).toEqual({ expectRow: row });
+    expect(query.mock.calls.some(([sql]) => /DELETE|UPDATE/.test(sql))).toBe(false);
+    expect(imap._unguardMoveUid).toHaveBeenCalled();
   });
 });
 

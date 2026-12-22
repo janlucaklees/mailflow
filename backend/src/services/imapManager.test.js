@@ -4531,6 +4531,32 @@ describe('backfill optional metadata fallback', () => {
 
 // ── v0.2 antispam ingest hook (shared by syncMessages and backfillMessages) ──
 
+describe('recheckSpamWithBody — the second antispam look', () => {
+  const account = { id: 'acct', antispam_enabled: true };
+  beforeEach(() => { classifyAndTagMessage.mockReset().mockResolvedValue(null); query.mockReset(); });
+
+  it('runs once the body of a new message is stored', async () => {
+    const mgr = new ImapManager(null);
+    query.mockResolvedValue({ rows: [] });
+    vi.spyOn(mgr, 'fetchMessageBody').mockResolvedValue({ html: null, text: 'body', attachments: [] });
+    await mgr.prefetchNewMessageBodies(account, [{ id: 'm1', uid: 5, folder: 'INBOX' }]);
+    expect(query.mock.calls.at(-1)[0]).toMatch(/UPDATE messages/);
+    expect(classifyAndTagMessage).toHaveBeenCalledWith('m1', expect.objectContaining({ recheck: true }));
+  });
+
+  it('runs too when a click had fetched the body already', async () => {
+    const mgr = new ImapManager(null);
+    query.mockResolvedValue({ rows: [{ id: 'm1' }] });
+    await mgr.prefetchNewMessageBodies(account, [{ id: 'm1', uid: 5 }]);
+    expect(classifyAndTagMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays out of accounts without antispam', async () => {
+    await new ImapManager(null).recheckSpamWithBody({ id: 'acct', antispam_enabled: false }, 'm1');
+    expect(classifyAndTagMessage).not.toHaveBeenCalled();
+  });
+});
+
 describe('maybeClassifyNewMessage — antispam ingest hook', () => {
   beforeEach(() => { classifyAndTagMessage.mockReset(); });
 
@@ -4605,8 +4631,8 @@ describe('maybeClassifyNewMessage — antispam ingest hook', () => {
     mgr.maybeClassifyNewMessage({ id: 'acct', antispam_enabled: true }, 'msg-7', {});
     const facades = classifyAndTagMessage.mock.calls.map(call => call[1].imap);
 
-    const p1 = facades[0].moveMessage({ id: 'acct' }, 1, 'INBOX', 'Junk');
-    const p2 = facades[1].moveMessage({ id: 'acct' }, 2, 'INBOX', 'Junk');
+    const p1 = facades[0].oneMoveAtATime(() => facades[0].moveMessage({ id: 'acct' }, 1, 'INBOX', 'Junk'));
+    const p2 = facades[1].oneMoveAtATime(() => facades[1].moveMessage({ id: 'acct' }, 2, 'INBOX', 'Junk'));
     await new Promise(r => setTimeout(r, 0));
     // Only the first move reached the pool: the second is waiting for the slot, so a
     // burst of classified messages cannot fan out concurrent moves (and overflow logins).
@@ -4629,10 +4655,10 @@ describe('maybeClassifyNewMessage — antispam ingest hook', () => {
     mgr.maybeClassifyNewMessage({ id: 'acct', antispam_enabled: true }, 'msg-8', {});
     const { imap } = classifyAndTagMessage.mock.calls[0][1];
 
-    await expect(imap.moveMessage({ id: 'acct' }, 1, 'INBOX', 'Junk')).rejects.toThrow('IMAP down');
+    await expect(imap.oneMoveAtATime(() => imap.moveMessage({ id: 'acct' }, 1, 'INBOX', 'Junk'))).rejects.toThrow('IMAP down');
     expect(mgr._autoMoveSem.activeCount('acct')).toBe(0);
     // A failed move must not wedge the account: the next one goes through.
-    await expect(imap.moveMessage({ id: 'acct' }, 2, 'INBOX', 'Junk')).resolves.toBe(42);
+    await expect(imap.oneMoveAtATime(() => imap.moveMessage({ id: 'acct' }, 2, 'INBOX', 'Junk'))).resolves.toBe(42);
     move.mockRestore();
   });
 });

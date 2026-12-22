@@ -2252,6 +2252,8 @@
     "records": "条记录",
     "howItWorks": "工作原理：您手动的标记为垃圾/非垃圾选择训练模型。自动分类的邮件永远不会重新训练它。规则始终启用；拥有 50 条以上记录后 ML 模型加入。",
     "badgeLabel": "垃圾指数",
+    "unsureLabel": "疑似垃圾邮件",
+    "unsureTitle": "这可能是垃圾邮件 — 点击查看详情",
     "badgeTitle": "自动分类为垃圾邮件 — 点击查看详情",
     "explainTitle": "为什么标记为垃圾邮件？",
     "explainVerdict": "判定",
@@ -2264,7 +2266,9 @@
     },
     "method": {
       "rules": "规则",
-      "blended": "规则 + ML"
+      "blended": "规则 + ML",
+      "ai": "AI(大语言模型)",
+      "claims": "发件人核查"
     },
     "rulesFiredTitle": "触发的规则",
     "noRulesFired": "没有规则触发",
@@ -2272,7 +2276,26 @@
     "noMlTokens": "无 ML 词汇",
     "conversationMovedToSpam": "会话已移至垃圾邮件",
     "nothingFromAccount": "此会话中没有此账户的邮件可标记为垃圾邮件",
-    "nothingInConversation": "此会话中没有邮件可标记为垃圾邮件"
+    "nothingInConversation": "此会话中没有邮件可标记为垃圾邮件",
+    "ai": {
+      "title": "AI 检查",
+      "help": "规则无法判断的邮件由您自己服务器上的语言模型读取。它会比较邮件自称的发件人与真实来源。",
+      "mode": {
+        "off": "关闭",
+        "tag": "标记可疑邮件并留在收件箱",
+        "move": "将垃圾邮件移至垃圾邮件文件夹,并在收件箱中标记不确定的邮件"
+      },
+      "noServer": "尚未设置 AI 服务器,因此不会进行检查。",
+      "waiting": "{{n}} 封邮件等待检查",
+      "serverHelp": "适用于所有用户。可使用任何兼容 OpenAI 的服务器,例如 Ollama。收到的邮件正文会发送到此地址。若服务器位于您自己的网络中,需在安全设置中允许私有主机。",
+      "baseUrl": "服务器地址",
+      "model": "模型名称",
+      "apiKey": "API 密钥(可选)",
+      "test": "测试连接",
+      "testOk": "服务器在 {{seconds}} 秒后响应",
+      "explainTitle": "AI 评估",
+      "claimed": "自称来自"
+    }
   },
   "contacts": {
     "title": "联系人",

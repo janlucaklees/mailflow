@@ -27,6 +27,7 @@ import { getConnectionPolicy } from './connectionPolicy.js';
 import { applyInboxRules, applyBlockList, newMailAlerts } from './inboxRules.js';
 import { carryUpdate, hasCarries, rememberDroppedRows, takeCarry } from './movedRowCarry.js';
 import { classifyAndTagMessage } from './spamPipeline.js';
+import { queueSpamAiCheck } from './spamAiTask.js';
 import { generateVCard } from '../utils/vcard.js';
 import { mimeToExtension, standardImageType, rasterImageTypeOfName, sniffImageType } from '../utils/inlineImages.js';
 import { truncateFilename } from '../utils/contentDisposition.js';
@@ -2835,10 +2836,10 @@ const COPY_IDENTITY = { uid: true, envelope: true, size: true };
 
 // The server copies at `range` in the selected mailbox, by uid, or null when the FETCH fails. An
 // unsolicited FETCH (a flag change) carries no envelope and is not one.
-async function fetchCopies(client, range) {
+async function fetchCopies(client, range, fields = COPY_IDENTITY) {
   try {
     const copies = new Map();
-    for await (const msg of client.fetch(range, COPY_IDENTITY, { uid: true })) {
+    for await (const msg of client.fetch(range, fields, { uid: true })) {
       if (msg.envelope) copies.set(msg.uid, msg);
     }
     return copies;
@@ -2881,13 +2882,21 @@ async function fetchArrivals(client, toFolder, uidNext) {
 // it: in the destination it can belong to another message, which every later action on the row
 // would then reach (#665). So the message is FETCHed before the move and found among the
 // destination's arrivals afterwards, on the same session (pairMovedCopies).
-async function moveOneUid(client, uid, fromFolder, toFolder) {
+// With expectRow, a row of the messages table, resolves false, having moved nothing, when the uid no
+// longer holds that row's message (see isRowsMessage).
+async function moveOneUid(client, uid, fromFolder, toFolder, { expectRow } = {}) {
   const follow = !client.capabilities?.has('UIDPLUS');
   let result;
   let uidNext = null;
   let before = null;
   const lock = await client.getMailboxLock(fromFolder);
   try {
+    if (expectRow) {
+      const copies = await fetchCopies(client, String(uid), { ...COPY_IDENTITY, internalDate: true });
+      if (!copies) throw new Error('the message could not be checked before the move');
+      const copy = copies.get(Number(uid));
+      if (!copy || !isRowsMessage(expectRow, copy)) return false;
+    }
     if (follow) {
       uidNext = await uidNextOf(client, toFolder);
       if (uidNext != null) before = await fetchCopies(client, String(uid));
@@ -5122,29 +5131,45 @@ export class ImapManager {
     classifyAndTagMessage(messageId, {
       headers: parsed?.parsedHeaders || [],
       deferAutoMove,
-      imap: {
-        // Serialized per account (AUTO_MOVE_MAX_CONCURRENT_PER_ACCOUNT): the
-        // classification above keeps running concurrently, only the IMAP move is
-        // queued, so a burst of classified messages cannot fan out that many
-        // moves — and fresh overflow logins — at the provider.
-        moveMessage: async (acct, uid, fromFolder, toFolder) => {
-          const key = acct?.id || account.id;
-          await this._autoMoveSem.acquire(key, { timeoutMs: AUTO_MOVE_QUEUE_TIMEOUT_MS });
-          try {
-            return await this.moveMessage(acct, uid, fromFolder, toFolder);
-          } finally {
-            this._autoMoveSem.release(key);
-          }
-        },
-        // With this account's full row, which the pool needs to log in.
-        syncFolderOnDemand: (_acct, folder, options) => this.syncFolderOnDemand(account, folder, options),
-        broadcast: (...args) => this.broadcast(...args),
-        _guardMoveUid: (...args) => this._guardMoveUid(...args),
-        _unguardMoveUid: (...args) => this._unguardMoveUid(...args),
-      },
-    }).catch(err => {
+      imap: this.spamMoveFacade(account),
+    }).then(result => queueSpamAiCheck(messageId, result)).catch(err => {
       console.warn(`spam auto-classification failed (msg ${messageId}):`, err.message);
     });
+  }
+
+  // Second look at a message whose body has just been stored: at insert there was none to read.
+  async recheckSpamWithBody(account, messageId) {
+    if (!account?.antispam_enabled) return;
+    try {
+      await classifyAndTagMessage(messageId, { recheck: true, imap: this.spamMoveFacade(account) });
+    } catch (err) {
+      console.warn(`spam recheck failed (msg ${messageId}):`, err.message);
+    }
+  }
+
+  // What the spam pipeline may do to the mailbox: move one message to the spam folder.
+  spamMoveFacade(account) {
+    return {
+      // Serialized per account (AUTO_MOVE_MAX_CONCURRENT_PER_ACCOUNT): the
+      // classification above keeps running concurrently, only the move is
+      // queued, so a burst of classified messages cannot fan out that many
+      // moves — and fresh overflow logins — at the provider. The slot covers the
+      // database update too, so the next move of the same message sees it.
+      oneMoveAtATime: async (move) => {
+        await this._autoMoveSem.acquire(account.id, { timeoutMs: AUTO_MOVE_QUEUE_TIMEOUT_MS });
+        try {
+          return await move();
+        } finally {
+          this._autoMoveSem.release(account.id);
+        }
+      },
+      // With this account's full row, which the pool needs to log in.
+      moveMessage: (_acct, ...args) => this.moveMessage(account, ...args),
+      syncFolderOnDemand: (_acct, folder, options) => this.syncFolderOnDemand(account, folder, options),
+      broadcast: (...args) => this.broadcast(...args),
+      _guardMoveUid: (...args) => this._guardMoveUid(...args),
+      _unguardMoveUid: (...args) => this._unguardMoveUid(...args),
+    };
   }
 
   // The account's own new-mail notification toggle, read fresh from the DB so a change takes
@@ -7214,7 +7239,10 @@ export class ImapManager {
           'SELECT id FROM messages WHERE id = $1 AND (body_html IS NOT NULL OR body_text IS NOT NULL)',
           [msg.id]
         );
-        if (existing.rows.length) continue;
+        if (existing.rows.length) {
+          await this.recheckSpamWithBody(account, msg.id);
+          continue;
+        }
 
         const { html, text, attachments, cidsComplete } = await this.fetchMessageBody(
           account, msg.uid, msg.folder || 'INBOX', { background: true }
@@ -7230,6 +7258,7 @@ export class ImapManager {
             // Marked when fetched completely, so it is not fetched again for its images (utils/cidRefs.js).
             [sanitizeStr(settleCids(safeHtml, cidsComplete)), sanitizeStr(text), JSON.stringify(attachments || []), msg.id, sanitizeStr(snip)]
           );
+          await this.recheckSpamWithBody(account, msg.id);
         }
       } catch (err) {
         console.warn(`Body prefetch failed for uid ${msg.uid}:`, err.message);
@@ -8135,9 +8164,9 @@ export class ImapManager {
     }
   }
 
-  async moveMessage(account, uid, fromFolder, toFolder) {
+  async moveMessage(account, uid, fromFolder, toFolder, opts) {
     try {
-      return await withFreshClient(account, client => moveOneUid(client, uid, fromFolder, toFolder));
+      return await withFreshClient(account, client => moveOneUid(client, uid, fromFolder, toFolder, opts));
     } catch (err) {
       console.error(`moveMessage failed: uid=${uid}:`, err.message);
       throw err;

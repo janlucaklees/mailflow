@@ -2250,6 +2250,8 @@
     "resetAll": "모든 학습 데이터 초기화",
     "deletionsTitle": "최근 삭제",
     "badgeLabel": "스팸 인덱스",
+    "unsureLabel": "스팸 의심",
+    "unsureTitle": "스팸일 수 있습니다 - 자세한 내용을 보려면 클릭하세요.",
     "explainConfidence": "신뢰도",
     "explainVerdict": "판정",
     "explainMethod": "방법",
@@ -2262,7 +2264,9 @@
     "resetConfirmYes": "예, 학습 데이터를 삭제합니다",
     "method": {
       "rules": "규칙",
-      "blended": "규칙 + ML"
+      "blended": "규칙 + ML",
+      "ai": "AI(언어 모델)",
+      "claims": "발신자 확인"
     },
     "mlTokensTitle": "주요 판정 기여 토큰",
     "rulesFiredTitle": "실행된 규칙",
@@ -2272,7 +2276,26 @@
     "conversationMovedToSpam": "대화가 스팸함으로 이동되었습니다.",
     "nothingFromAccount": "이 대화에는 스팸으로 표시할 이 계정의 메일이 없습니다.",
     "nothingInConversation": "이 대화에는 스팸으로 표시할 메일이 없습니다.",
-    "noMlTokens": "ML 토큰 없음"
+    "noMlTokens": "ML 토큰 없음",
+    "ai": {
+      "title": "AI 검사",
+      "help": "규칙으로 판단할 수 없는 메일은 사용자 서버의 언어 모델이 읽습니다. 메일이 주장하는 발신자와 실제 출처를 비교합니다.",
+      "mode": {
+        "off": "끔",
+        "tag": "의심스러운 메일을 표시하고 받은편지함에 둠",
+        "move": "스팸은 스팸 폴더로 이동하고 불확실한 메일은 받은편지함에 표시"
+      },
+      "noServer": "아직 AI 서버가 설정되지 않아 검사하지 않습니다.",
+      "waiting": "검사 대기 중인 메일 {{n}}개",
+      "serverHelp": "모든 사용자에게 적용됩니다. Ollama 등 OpenAI 호환 서버를 사용할 수 있습니다. 수신 메일의 본문이 이 주소로 전송됩니다. 내부 네트워크의 서버는 보안 설정에서 사설 호스트를 허용해야 합니다.",
+      "baseUrl": "서버 주소",
+      "model": "모델 이름",
+      "apiKey": "API 키(선택 사항)",
+      "test": "연결 테스트",
+      "testOk": "서버가 {{seconds}}초 후 응답했습니다",
+      "explainTitle": "AI 평가",
+      "claimed": "주장하는 발신자"
+    }
   },
   "contacts": {
     "empty": "아직 연락처가 없습니다.",
