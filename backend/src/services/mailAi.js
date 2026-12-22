@@ -5,6 +5,9 @@
 // address of its own and never falls back to the other: with none configured, nothing is sent.
 //
 // Any OpenAI-compatible server works (Ollama, llama.cpp, vLLM, LiteLLM).
+//
+// The server comes from the settings, or from MAIL_AI_BASE_URL, MAIL_AI_MODEL and MAIL_AI_API_KEY
+// while none is saved there. The two are never mixed, so a key only goes to its own server.
 
 import { query } from './db.js';
 import { decrypt, encrypt } from './encryption.js';
@@ -14,7 +17,9 @@ import { createRequestSignal, parseJson, readLimited, sanitizeText } from './aiH
 
 const SETTING_KEY = 'mail_ai_config';
 const CONFIG_TTL_MS = 30_000;
-const TIMEOUT_MS = 180_000; // a model on a CPU, or one that has to be loaded first
+// A server shared with other applications answers one request at a time, so this includes waiting
+// for theirs. fetch gives up by itself after 300 s without response headers.
+const TIMEOUT_MS = 290_000;
 const BODY_LIMIT_BYTES = 256 * 1024;
 export const MASKED_KEY = '••••••••';
 
@@ -28,6 +33,32 @@ export class MailAiError extends Error {
   }
 }
 
+function parseServerUrl(url) {
+  let parsed;
+  try { parsed = new URL(url); } catch { return null; }
+  return ['http:', 'https:'].includes(parsed.protocol) ? parsed : null;
+}
+
+const normalizeUrl = (url) => (typeof url === 'string' ? url.trim().replace(/\/+$/, '') : '');
+
+let warned = false;
+
+// Whoever sets the environment runs the installation, so the address is not checked against the
+// connection policy: in a container, a server on the same host often has a private one.
+function configFromEnv() {
+  const baseUrl = normalizeUrl(process.env.MAIL_AI_BASE_URL);
+  const model = (process.env.MAIL_AI_MODEL || '').trim();
+  if (!baseUrl && !model) return null;
+  if (!model || !parseServerUrl(baseUrl)) {
+    if (!warned) console.warn('Mail AI: MAIL_AI_BASE_URL needs an http(s) address and MAIL_AI_MODEL a model name, both are ignored');
+    warned = true;
+    return null;
+  }
+  return { baseUrl, model, envKey: (process.env.MAIL_AI_API_KEY || '').trim() || null };
+}
+
+const keyOf = (config) => config.envKey || (config.apiKey ? decrypt(config.apiKey) : null);
+
 let cached = null;
 let cachedAt = 0;
 
@@ -35,7 +66,7 @@ export async function getMailAiConfig() {
   if (cachedAt && Date.now() - cachedAt < CONFIG_TTL_MS) return cached;
   const { rows } = await query('SELECT value FROM system_settings WHERE key = $1', [SETTING_KEY]);
   const stored = rows[0] ? parseJson(rows[0].value) : null;
-  cached = stored?.baseUrl && stored?.model ? stored : null;
+  cached = stored?.baseUrl && stored?.model ? stored : configFromEnv();
   cachedAt = Date.now();
   return cached;
 }
@@ -46,11 +77,11 @@ export function invalidateMailAiConfig() {
 
 export async function getPublicMailAiConfig() {
   const config = await getMailAiConfig();
-  return { baseUrl: config?.baseUrl || '', model: config?.model || '', apiKey: config?.apiKey ? MASKED_KEY : '' };
+  return { baseUrl: config?.baseUrl || '', model: config?.model || '', apiKey: config?.apiKey || config?.envKey ? MASKED_KEY : '' };
 }
 
 export async function saveMailAiConfig({ baseUrl, model, apiKey } = {}) {
-  const url = typeof baseUrl === 'string' ? baseUrl.trim().replace(/\/+$/, '') : '';
+  const url = normalizeUrl(baseUrl);
   const name = typeof model === 'string' ? model.trim() : '';
   if (!url && !name) {
     await query('DELETE FROM system_settings WHERE key = $1', [SETTING_KEY]);
@@ -58,9 +89,8 @@ export async function saveMailAiConfig({ baseUrl, model, apiKey } = {}) {
     return;
   }
   if (!url || !name) throw new MailAiError('Server address and model name are both required', { status: 400 });
-  let parsed;
-  try { parsed = new URL(url); } catch { throw new MailAiError('Invalid server address', { status: 400 }); }
-  if (!['http:', 'https:'].includes(parsed.protocol)) throw new MailAiError('Invalid server address', { status: 400 });
+  const parsed = parseServerUrl(url);
+  if (!parsed) throw new MailAiError('Invalid server address', { status: 400 });
   const policy = await getConnectionPolicy();
   const hostError = await validateHost(parsed.hostname, { allowPrivate: policy.allowPrivateHosts });
   if (hostError) throw new MailAiError(`Server address: ${hostError}`, { status: 400 });
@@ -70,8 +100,9 @@ export async function saveMailAiConfig({ baseUrl, model, apiKey } = {}) {
   let key = null;
   if (apiKey === MASKED_KEY) {
     // The stored key belongs to the stored server; it is not sent to a different one.
-    if (existing?.apiKey && existing.baseUrl !== url) throw new MailAiError('Enter the API key again for the new server address', { status: 400 });
-    key = existing?.apiKey || null;
+    const existingKey = existing ? keyOf(existing) : null;
+    if (existingKey && existing.baseUrl !== url) throw new MailAiError('Enter the API key again for the new server address', { status: 400 });
+    key = existingKey ? encrypt(existingKey) : null;
   } else if (typeof apiKey === 'string' && apiKey.trim()) {
     key = encrypt(apiKey.trim());
   }
@@ -85,7 +116,7 @@ export async function saveMailAiConfig({ baseUrl, model, apiKey } = {}) {
 
 async function post(config, body, fetchFn, timeoutMs) {
   const headers = { 'Content-Type': 'application/json' };
-  const key = config.apiKey ? decrypt(config.apiKey) : null;
+  const key = keyOf(config);
   if (key) headers.Authorization = `Bearer ${key}`;
   const request = createRequestSignal(undefined, timeoutMs, 'AI request timed out');
   try {
