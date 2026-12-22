@@ -63,7 +63,7 @@ describe('movedRowCarry', () => {
   });
 
   it('carries a column the row did not load as absent, not as null', () => {
-    rememberDroppedRows('INBOX', [{ account_id: ACC, message_id: '<m2@x>', date: null, category: 'social' }]);
-    expect(takeCarry(ACC, 'INBOX', '<m2@x>', '2026-11-04T10:00:00Z')).toEqual({ category: 'social' });
+    rememberDroppedRows('INBOX', [{ account_id: ACC, message_id: '<m2@x>', date: null, category: 'social', category_source: 'user' }]);
+    expect(takeCarry(ACC, 'INBOX', '<m2@x>', '2026-11-04T10:00:00Z')).toEqual({ category: 'social', category_source: 'user' });
   });
 });

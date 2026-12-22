@@ -634,7 +634,7 @@ async function applyAction(action, msg, account, imapManager, ruleId, resolverCa
       // category wins, and it is stored as chosen ('primary' included) so Recategorize and a
       // re-sync leave it alone (#489). Not a destination: the message stays where it is.
       if (!RULE_CATEGORIES.has(action.value)) return false;
-      await query('UPDATE messages SET category = $1 WHERE id = $2', [action.value, msg.id]);
+      await query("UPDATE messages SET category = $1, category_source = 'rule' WHERE id = $2", [action.value, msg.id]);
       msg.category = action.value;
       return false;
     }

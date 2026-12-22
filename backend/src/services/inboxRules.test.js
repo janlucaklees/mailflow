@@ -926,7 +926,7 @@ describe('applyInboxRules — set_category (#489)', () => {
         .mockResolvedValueOnce({ rows: [] }); // UPDATE category
       const msg = mkMsg();
       const { remaining } = await applyInboxRules([msg], account, mockImap);
-      expect(query).toHaveBeenLastCalledWith('UPDATE messages SET category = $1 WHERE id = $2', [category, 'msg-1']);
+      expect(query).toHaveBeenLastCalledWith("UPDATE messages SET category = $1, category_source = 'rule' WHERE id = $2", [category, 'msg-1']);
       expect(remaining).toEqual([msg]); // not a destination: still in the inbox
       expect(mockImap.bulkMoveMessages).not.toHaveBeenCalled();
     }

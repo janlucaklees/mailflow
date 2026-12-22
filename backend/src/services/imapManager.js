@@ -24,6 +24,7 @@ import { adjustFolderCounts, resolveSpamFolder } from '../utils/mailUtils.js';
 import { getAccountAddresses } from './mailAccess.js';
 import { resolveForConnection, createPinnedLookup } from './hostValidation.js';
 import { getConnectionPolicy } from './connectionPolicy.js';
+import { queueAutoCategory } from './autoCategorize.js';
 import { applyInboxRules, applyBlockList, newMailAlerts } from './inboxRules.js';
 import { carryUpdate, hasCarries, rememberDroppedRows, takeCarry } from './movedRowCarry.js';
 import { classifyAndTagMessage } from './spamPipeline.js';
@@ -1589,7 +1590,7 @@ export async function insertCopiedSibling(accountId, uid, fromFolder, toFolder, 
       thread_references, thread_id, is_bulk,
       read_changed_at, star_changed_at, spam_score_sa, spam_score_ml,
       spam_verdict, spam_analyzed_at, spam_details, spam_user_override,
-      category, list_unsubscribe, list_unsubscribe_post, unsubscribed_at, delivery_addresses, sender_name, sender_email,
+      category, category_source, list_unsubscribe, list_unsubscribe_post, unsubscribed_at, delivery_addresses, sender_name, sender_email,
       forwarded_from_name, forwarded_from_email, forwarded_via, bcc_addresses, plugin_annotations, provider_msgid
     )
     SELECT
@@ -1600,7 +1601,7 @@ export async function insertCopiedSibling(accountId, uid, fromFolder, toFolder, 
       thread_references, thread_id, is_bulk,
       read_changed_at, star_changed_at, spam_score_sa, spam_score_ml,
       spam_verdict, spam_analyzed_at, spam_details, spam_user_override,
-      category, list_unsubscribe, list_unsubscribe_post, unsubscribed_at, delivery_addresses, sender_name, sender_email,
+      category, category_source, list_unsubscribe, list_unsubscribe_post, unsubscribed_at, delivery_addresses, sender_name, sender_email,
       forwarded_from_name, forwarded_from_email, forwarded_via, bcc_addresses, plugin_annotations, provider_msgid
     FROM messages
     WHERE account_id = $1 AND folder = $2 AND uid = $3
@@ -5344,7 +5345,8 @@ export class ImapManager {
             // including self-mail and duplicate deliveries within one mailbox.
 
             let msgCategory = null;
-            if (account.categorization_enabled || await getGlobalCategorizationEnabled(account.user_id)) {
+            const categorize = account.categorization_enabled || await getGlobalCategorizationEnabled(account.user_id);
+            if (categorize) {
               try {
                 const socialDomains = await loadSocialDomains(account.user_id);
                 msgCategory = classifyMessage(parsed.parsedHeaders, parsed.fromEmail, socialDomains);
@@ -5469,6 +5471,12 @@ export class ImapManager {
                 newMessages.push({ ...parsed, id: result.rows[0].id, accountId: account.id, folder });
               }
               this.maybeClassifyNewMessage(account, result.rows[0].id, parsed);
+              // Not for mail that was there before MailFlow (see notifyFromUid): adding an account
+              // would send its history to the AI server.
+              if (categorize && folder === 'INBOX' && !(notifyFromUid && Number(parsed.uid) < notifyFromUid)) {
+                queueAutoCategory(account.id, result.rows[0].id)
+                  .catch(err => console.warn(`AI categorization not queued (msg ${result.rows[0].id}):`, err.message));
+              }
             }
             // Propagate resolved thread_id to any earlier messages that used this
             // message as a provisional thread root (out-of-order delivery / sync).

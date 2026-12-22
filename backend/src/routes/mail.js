@@ -100,7 +100,7 @@ const RELOCATE_COPY_COLS = [
   'reply_to', 'in_reply_to', 'date', 'snippet', 'is_read', 'is_starred', 'has_attachments',
   'flags', 'body_html', 'body_text', 'attachments', 'thread_references', 'thread_id', 'is_bulk',
   'read_changed_at', 'star_changed_at', 'spam_score_sa', 'spam_score_ml', 'spam_verdict',
-  'spam_analyzed_at', 'spam_details', 'spam_user_override', 'category', 'list_unsubscribe',
+  'spam_analyzed_at', 'spam_details', 'spam_user_override', 'category', 'category_source', 'list_unsubscribe',
   'list_unsubscribe_post', 'unsubscribed_at', 'delivery_addresses', 'plugin_annotations',
   'sender_name', 'sender_email', 'forwarded_from_name', 'forwarded_from_email', 'forwarded_via',
   'bcc_addresses',
@@ -2983,7 +2983,7 @@ router.patch('/messages/:id/category', async (req, res) => {
   // NULL rows) and a re-synced row (COALESCE onto NULL) may still fill it in. Storing a chosen
   // Primary as NULL let either one move the message back out of Primary (#489).
   const result = await query(
-    `UPDATE messages SET category = $1
+    `UPDATE messages SET category = $1, category_source = 'user'
      FROM email_accounts a
      WHERE messages.id = $2
        AND messages.account_id = a.id

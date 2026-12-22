@@ -8,7 +8,7 @@ import TagsSettings from '../tags/TagsSettings.jsx';
 import { newAiAction, AI_ACTION_LIMITS } from '../aiActions.js';
 import { useMobile } from '../hooks/useMobile.js';
 import { api } from '../utils/api.js';
-import { spamApi } from '../utils/spamApi.js';
+import { mailAiApi, spamApi } from '../utils/spamApi.js';
 import { copyToClipboard } from '../utils/clipboard.js';
 import { isValidFromValue } from '../utils/defaultSender.js';
 import { autoRecipientFields } from '../utils/autoRecipients.js';
@@ -4391,7 +4391,10 @@ function AiActionsTab() {
 // ─── Categories Section ───────────────────────────────────────────────────────
 function CategoriesSection({ initialSubTab }) {
   const { t } = useTranslation();
-  const { accounts, categorizationEnabled, setCategorizationEnabled } = useStore();
+  const {
+    accounts, categorizationEnabled, setCategorizationEnabled, aiCategorizationEnabled, setAiCategorizationEnabled,
+  } = useStore();
+  const [aiAvailable, setAiAvailable] = useState(null);
   const [sources, setSources] = useState([]);
   const [builtinSets, setBuiltinSets] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -4408,6 +4411,7 @@ function CategoriesSection({ initialSubTab }) {
       .then(({ sources: s, builtinSets: bs }) => { setSources(s); setBuiltinSets(bs); })
       .catch(console.error)
       .finally(() => setLoading(false));
+    mailAiApi.getStatus().then(s => setAiAvailable(s?.configured === true)).catch(() => {});
   }, []);
 
   const enabledAccounts = categorizationEnabled ? accounts : accounts.filter(a => a.categorization_enabled);
@@ -4518,6 +4522,38 @@ function CategoriesSection({ initialSubTab }) {
           <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 2 }}>{t('admin.categories.globalEnabledDesc')}</div>
         </div>
       </div>
+
+      {enabledAccounts.length > 0 && (
+        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginBottom: 20 }}>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={aiCategorizationEnabled}
+            aria-label={t('admin.categories.aiEnabled')}
+            disabled={aiAvailable === false && !aiCategorizationEnabled}
+            onClick={() => setAiCategorizationEnabled(!aiCategorizationEnabled)}
+            style={{
+              width: 36, height: 20, borderRadius: 10, border: 'none', padding: 0,
+              cursor: aiAvailable === false && !aiCategorizationEnabled ? 'not-allowed' : 'pointer',
+              opacity: aiAvailable === false && !aiCategorizationEnabled ? 0.5 : 1,
+              background: aiCategorizationEnabled ? 'var(--accent)' : TOGGLE_OFF_BACKGROUND,
+              position: 'relative', transition: 'background 0.2s', flexShrink: 0, marginTop: 1,
+            }}
+          >
+            <span style={{
+              position: 'absolute', top: 2, left: aiCategorizationEnabled ? 18 : 2, width: 16, height: 16,
+              borderRadius: '50%', background: 'white', transition: 'left 0.2s',
+            }} />
+          </button>
+          <div>
+            <div style={{ fontSize: 13, color: 'var(--text-primary)', fontWeight: 500 }}>{t('admin.categories.aiEnabled')}</div>
+            <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 2 }}>{t('admin.categories.aiEnabledDesc')}</div>
+            {aiAvailable === false && (
+              <div style={{ fontSize: 11, color: 'var(--red)', marginTop: 2 }}>{t('admin.categories.aiUnavailable')}</div>
+            )}
+          </div>
+        </div>
+      )}
 
       <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 0, marginBottom: 20 }}>
         {t('admin.categories.description')}

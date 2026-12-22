@@ -15,6 +15,7 @@ vi.mock('./notifyNewMail.js', () => ({ notifyNewMail: vi.fn() }));
 vi.mock('./hostValidation.js', () => ({ resolveForConnection: vi.fn(), createPinnedLookup: vi.fn() }));
 vi.mock('./connectionPolicy.js', () => ({ getConnectionPolicy: vi.fn() }));
 vi.mock('./spamPipeline.js', () => ({ classifyAndTagMessage: vi.fn() }));
+vi.mock('./autoCategorize.js', () => ({ queueAutoCategory: vi.fn(async () => {}) }));
 vi.mock('./mailAccess.js', () => ({ getAccountAddresses: vi.fn(async () => []) }));
 vi.mock('./inboxRules.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -27,6 +28,7 @@ import { query } from './db.js';
 import { parseMessage } from './messageParser.js';
 import { notifyNewMail } from './notifyNewMail.js';
 import { applyInboxRules } from './inboxRules.js';
+import { queueAutoCategory } from './autoCategorize.js';
 
 const account = {
   id: 'acct-912', user_id: 'user-1', name: 'Work', email_address: 'me@example.com',
@@ -271,5 +273,30 @@ describe('new-mail alerts on the first sync of a folder (#912)', () => {
     expect(notifyNewMail).toHaveBeenCalledTimes(1);
     expect(notifyNewMail.mock.calls[0][0].alertMessages.map(m => m.id)).toEqual(['row-502']);
     expect(notifyNewMail.mock.calls[0][0].alertCount).toBe(1);
+  });
+});
+
+describe('AI categorization of new mail', () => {
+  const sorted = { ...account, categorization_enabled: true };
+  const queued = () => queueAutoCategory.mock.calls;
+
+  it('queues mail that arrives, not what was there when the account was added', async () => {
+    const mgr = makeMgr();
+    const uids = [501, 502];
+    await mgr.syncMessages(sorted, makeClient({ uids, uidNext: 503 }), 'INBOX', 50, false, true);
+    expect(queued()).toEqual([]);
+    uids.push(503);
+
+    await mgr.syncMessages(sorted, makeClient({ uids, uidNext: 504 }), 'INBOX', 50, false, true);
+
+    expect(queued()).toEqual([['acct-912', 'row-503']]);
+  });
+
+  it('queues nothing for other folders or an account without categories', async () => {
+    const mgr = makeMgr();
+    folderRow = { uid_validity: 100, highest_modseq: null, notify_from_uid: 0, notify_uid_validity: 100 };
+    await mgr.syncMessages(sorted, makeClient({ uids: [501], uidNext: 502 }), 'Archive', 50, false, true);
+    await mgr.syncMessages(account, makeClient({ uids: [502], uidNext: 503 }), 'INBOX', 50, false, true);
+    expect(queued()).toEqual([]);
   });
 });

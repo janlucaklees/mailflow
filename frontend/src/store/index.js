@@ -212,7 +212,7 @@ export const useStore = create((set, get) => ({
         composing: false, composeData: null, prepareComposeSwitch: null, messageWindows: [], lockCompose: null,
         enabledPlugins: [], autoLockMinutes: 0, sessionDays: 0, blockRemoteImages: true,
         imageWhitelist: { addresses: [], domains: [] }, shortcuts: {}, aiActions: null,
-        hiddenFolders: {}, categorizationEnabled: false, gtdPetSlug: null,
+        hiddenFolders: {}, categorizationEnabled: false, aiCategorizationEnabled: false, gtdPetSlug: null,
         autoOpenReplyDrafts: false, afterRemove: 'next', darkEmailBodies: true, autosaveDrafts: true,
         // Undo Send (#769): the next user on this browser must not inherit a previous user's Off.
         undoSendSeconds: 10,
@@ -1179,6 +1179,13 @@ export const useStore = create((set, get) => ({
     schedulePrefSave({ categorizationEnabled: val });
   },
 
+  // New inbox mail is sorted into its category by the AI provider, in the background.
+  aiCategorizationEnabled: false,
+  setAiCategorizationEnabled: (val) => {
+    set({ aiCategorizationEnabled: val });
+    schedulePrefSave({ aiCategorizationEnabled: val });
+  },
+
   // Per category of the Inbox, for the tab bar: unread { primary: N, newsletter: N, ... } and how
   // many messages each holds (#597). A caller with only unread counts leaves the totals as they are.
   categoryCounts: {},
@@ -1737,6 +1744,9 @@ export const useStore = create((set, get) => ({
       }
       if (typeof prefs.categorizationEnabled === 'boolean') {
         set({ categorizationEnabled: prefs.categorizationEnabled });
+      }
+      if (typeof prefs.aiCategorizationEnabled === 'boolean') {
+        set({ aiCategorizationEnabled: prefs.aiCategorizationEnabled });
       }
       if (prefs.rightSidebarWidth != null) {
         const n = clampRightSidebarWidth(prefs.rightSidebarWidth);
