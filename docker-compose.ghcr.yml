@@ -87,6 +87,11 @@ services:
       SESSION_IDLE_DAYS: ${SESSION_IDLE_DAYS:-}
       # false stops offering MailFlow's built-in Microsoft app for personal accounts (#674).
       MS_BUILTIN_APP: ${MS_BUILTIN_APP:-}
+      # The AI server that checks incoming mail. A server saved under Settings > Antispam is
+      # used instead of these.
+      MAIL_AI_BASE_URL: ${MAIL_AI_BASE_URL:-}
+      MAIL_AI_MODEL: ${MAIL_AI_MODEL:-}
+      MAIL_AI_API_KEY: ${MAIL_AI_API_KEY:-}
       # Your own OAuth apps (#676). Values saved under Settings > Email providers take
       # precedence, field by field; an empty value here counts as not set.
       MS_CLIENT_ID: ${MS_CLIENT_ID:-}
