@@ -53,6 +53,7 @@ globalThis.__VITE_ENV__ = { MODE: 'test', DEV: false, PROD: true };
 const CALLS = [];
 let status;
 let modeResponse;
+let explanation;
 const json = (body, code = 200) => new Response(JSON.stringify(body), { status: code });
 globalThis.fetch = async (url, init = {}) => {
   const path = String(url);
@@ -61,6 +62,7 @@ globalThis.fetch = async (url, init = {}) => {
   if (path === '/api/mail-ai/status') return json(status);
   if (path === '/api/mail-ai/config') return json(method === 'PUT' ? JSON.parse(init.body) : { baseUrl: '', model: '', apiKey: '' });
   if (path === '/api/spam/ai-mode') return modeResponse();
+  if (path.startsWith('/api/spam/explain')) return json(explanation);
   throw new Error(`unexpected request ${method} ${path}`);
 };
 
@@ -69,6 +71,7 @@ const { createRoot } = await import('react-dom/client');
 const { act } = React;
 const { useStore } = await import('../store/index.js');
 const { default: SpamAiSettings } = await import('./SpamAiSettings.jsx');
+const { default: SpamExplainModal } = await import('./SpamExplainModal.jsx');
 const { default: SpamBadge } = await import('./SpamBadge.jsx');
 
 const notes = [];
@@ -158,4 +161,25 @@ test('the badge warns about an unsure message in the inbox, and only there', asy
   assert.equal(await badge({ spam_verdict: 'unsure', spam_user_override: 'ham' }), '');
   assert.equal(await badge({ spam_verdict: 'ham' }), '');
   assert.equal(await badge({ spam_verdict: 'spam', folder: 'Junk' }), 'spam.badgeLabel 50%');
+});
+
+test('the "Why?" dialog shows the probability the model gave, and nothing for an answer without one', async () => {
+  const dialog = async (details) => {
+    explanation = { rulesFired: [], mlTopTokens: [], ...details };
+    const host = document.createElement('div');
+    document.body.append(host);
+    const dialogRoot = createRoot(host);
+    await act(async () => { dialogRoot.render(React.createElement(SpamExplainModal, { messageId: 'm', onClose() {} })); });
+    await act(async () => { await new Promise(r => setTimeout(r, 0)); });
+    const { textContent } = document.body;
+    await act(async () => dialogRoot.unmount());
+    host.remove();
+    return textContent;
+  };
+  const byModel = await dialog({ verdict: 'spam', method: 'ai', confidence: 0.1, storedDetails: { ai: { probability: 0.95 } } });
+  assert.match(byModel, /spam\.ai\.probability: 95%/);
+  assert.doesNotMatch(byModel, /NaN|explainConfidence/);
+  const older = await dialog({ verdict: 'spam', method: 'ai', storedDetails: { ai: { spam: true, confidence: 0.9 } } });
+  assert.doesNotMatch(older, /NaN|spam\.ai\.probability/);
+  assert.match(await dialog({ verdict: 'ham', method: 'rules', confidence: 0.2 }), /explainConfidence: 20%/);
 });

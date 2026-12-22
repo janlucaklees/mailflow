@@ -45,15 +45,35 @@ describe('describeEmail', () => {
     expect(email).toContain('Subject: B Attachments: none\n');
   });
 
-  it('stays short enough for the server, whatever the sender puts where', () => {
-    const long = 'x'.repeat(5000);
+  it('shows where a long address or link really ends', () => {
+    const from = `service@paypal.com.${'a.'.repeat(200)}attacker.example`;
+    const email = describeEmail({ ...row, from_email: from, reply_to: [{ email: `x${from}` }] });
+    expect(email).toMatch(/^From: Telekom <service@paypal\.com\.[a.]+…[a.]+attacker\.example>\nReplies go to: xservice@.*…[a.]+attacker\.example\n/);
+  });
+
+  it('does not let one long attachment name hide the next, or its own type', () => {
+    const names = (...list) => describeEmail({ ...row, attachments: list.map(filename => ({ filename })) }).match(/Attachments: (.*)/)[1];
+    expect(names(`${'a'.repeat(210)}.html`, 'login.docm')).toMatch(/^a+…a+\.html, login\.docm$/);
+    expect(names(...Array.from({ length: 10 }, (_, i) => `${i}.pdf`))).toMatch(/7\.pdf and 2 more$/);
+  });
+
+  it('falls back to the preview while there is no text', () => {
+    expect(describeEmail({ ...row, body_html: null, snippet: 'Now 50% off' })).toMatch(/\n\nNow 50% off$/);
+  });
+
+  // The server's limit is in tokens, 4,096 with the question. Measured with d3-mini, 3,125 characters
+  // took 2,500 to 3,100 of them, and 3,700 in cuneiform.
+  it.each([['letters', 'x'], ['emoji', '🎉']])('stays short enough for the server when every field is full of %s', (_n, char) => {
+    const long = char.repeat(5000);
     const email = describeEmail({
       from_name: long, from_email: long, reply_to: [{ email: `r${long}` }], subject: long,
       attachments: Array.from({ length: 50 }, () => ({ filename: long })),
-      body_html: `${'<a href="https://evil.example/">paypal.de</a> '.repeat(300)}${long}`,
+      body_html: `${Array.from({ length: 20 }, (_, i) => `<a href="https://evil${i}.example/">paypal${i}.de</a>`).join(' ')}${long}`,
+    }, {
+      headers: { 'authentication-results': `mx.test; spf=${'x'.repeat(3000)}; dkim=${'x'.repeat(3000)}; dmarc=fail` }, trustedAuthservId: 'mx.test',
     });
-    expect(email.length).toBeLessThan(2900);
-    expect(email).toContain('Attachments: xxx');
+    expect(email).toMatch(/Sender checks: spf x{20},/);
+    expect(email.length).toBeLessThan(3200);
   });
 });
 

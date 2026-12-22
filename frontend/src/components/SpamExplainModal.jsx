@@ -66,22 +66,20 @@ export default function SpamExplainModal({ messageId, onClose }) {
                 <span style={{ color: 'var(--text-secondary)' }}>{t('spam.explainMethod')}: </span>
                 <strong>{t(`spam.method.${data.method || 'rules'}`)}</strong>
               </div>
-              <div>
+              {data.method !== 'ai' && <div>
                 <span style={{ color: 'var(--text-secondary)' }}>{t('spam.explainConfidence')}: </span>
                 <strong>
-                  {data.method === 'ai' && ai
-                    ? `${Math.round(ai.confidence * 100)}%`
-                    : data.method === 'claims' ? '100%' : data.mlProbability != null
+                  {data.method === 'claims' ? '100%' : data.mlProbability != null
                     ? `${Math.round(data.mlProbability * 100)}%`
                     : `${Math.round((data.confidence ?? 0) * 100)}%`}
                 </strong>
-              </div>
+              </div>}
             </div>
 
-            {ai && (
+            {ai?.probability != null && (
               <div>
                 <div style={sectionTitle}>{t('spam.ai.explainTitle')}</div>
-                <div style={{ fontSize: 13 }}>{t('spam.ai.probability')}: {Math.round((ai.probability ?? 0) * 100)}%</div>
+                <div style={{ fontSize: 13 }}>{t('spam.ai.probability')}: {Math.round(ai.probability * 100)}%</div>
               </div>
             )}
 
