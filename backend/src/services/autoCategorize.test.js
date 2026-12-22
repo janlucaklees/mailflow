@@ -85,7 +85,7 @@ describe('autoCategorizeMessage', () => {
 });
 
 describe('queueAutoCategory', () => {
-  it('queues only for an owner who switched it on', async () => {
+  it('queues only for an account that has it switched on', async () => {
     await queueAutoCategory('a1', 'm1');
     expect(enqueueMailAiJob).toHaveBeenCalledExactlyOnceWith('category', 'm1');
     wanted = false;

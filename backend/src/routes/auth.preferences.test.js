@@ -238,21 +238,6 @@ describe('PATCH /auth/preferences darkEmailBodies (#228)', () => {
   });
 });
 
-describe('PATCH /auth/preferences aiCategorizationEnabled', () => {
-  for (const value of [true, false]) it(`persists explicit ${value}`, async () => {
-    const res = { status: vi.fn().mockReturnThis(), json: vi.fn() };
-    await patchPreferences({ session: { userId: 'user-1' }, body: { aiCategorizationEnabled: value } }, res);
-    expect(query.mock.calls[0][0]).toContain("jsonb_build_object('aiCategorizationEnabled', $54::boolean)");
-    expect(query.mock.calls[0][1][53]).toBe(value);
-  });
-  it('rejects a nonboolean without a write', async () => {
-    const res = { status: vi.fn().mockReturnThis(), json: vi.fn() };
-    await patchPreferences({ session: { userId: 'user-1' }, body: { aiCategorizationEnabled: 'yes' } }, res);
-    expect(res.status).toHaveBeenCalledWith(400);
-    expect(query).not.toHaveBeenCalled();
-  });
-});
-
 describe('PATCH /auth/preferences listSort', () => {
   const res = () => ({ status: vi.fn().mockReturnThis(), json: vi.fn() });
   const account = '22222222-2222-4222-8222-222222222222';

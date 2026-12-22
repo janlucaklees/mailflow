@@ -3,3 +3,6 @@
 -- AI categorization may replace. Categories chosen before this column keep NULL; mail that old is
 -- never queued for the AI.
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS category_source VARCHAR(10);
+
+-- Whether the AI server sorts this account's new inbox mail. Works only where categories are on.
+ALTER TABLE email_accounts ADD COLUMN IF NOT EXISTS ai_categorization_enabled BOOLEAN NOT NULL DEFAULT false;

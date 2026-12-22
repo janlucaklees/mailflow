@@ -32,7 +32,7 @@ If you contribute code, please read the [Contributor License Agreement](CLA.md).
 
 - **Unified inbox** — all accounts merged in one view, sorted by date
 - **Sender imagery** — real manual/CardDAV contact photos take priority, with optional domain favicons proxied and cached through Twenty Icons and deterministic initials as the offline fallback; disable sender favicons under Appearance to prevent lookups for your user
-- **Email categorization** — inbox tabs (Primary, Newsletters, Promotions, Automated, Social) sort incoming mail by type using header detection and sender heuristics; off by default, turn it on under Settings → Categories; AI reclassify button for misclassifications; optionally, an AI server you run sorts new inbox mail in the background
+- **Email categorization** — inbox tabs (Primary, Newsletters, Promotions, Automated, Social) sort incoming mail by type using header detection and sender heuristics; off by default, turn it on under Settings → Categories; AI reclassify button for misclassifications; optionally, an AI server you run sorts new inbox mail in the background, switched on per account
 - **Unsubscribe** — one-click unsubscribe button appears in the message pane for detected newsletters; sends the request or opens the unsubscribe URL automatically
 - **Conversation threads** — messages grouped into reply chains with inline sent replies
 - **Rich text compose** — WYSIWYG editor with font family, size, color, highlight, tables, emoji, links, attachments, image resize handles, and Excel table paste

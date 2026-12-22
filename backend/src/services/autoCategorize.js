@@ -59,12 +59,12 @@ const isWanted = async (accountId) => (await query(
   `SELECT 1 FROM email_accounts a JOIN users u ON u.id = a.user_id
    WHERE a.id = $1
      AND u.ai_enabled
-     AND u.preferences->>'aiCategorizationEnabled' = 'true'
+     AND a.ai_categorization_enabled
      AND (a.categorization_enabled OR u.preferences->>'categorizationEnabled' = 'true')`,
   [accountId]
 )).rows.length > 0;
 
-/** Queue a message that just arrived in the inbox, if its owner has AI categorization on. */
+/** Queue a message that just arrived in the inbox, if its account has AI categorization on. */
 export async function queueAutoCategory(accountId, messageId) {
   if (await isWanted(accountId)) await enqueueMailAiJob('category', messageId);
 }

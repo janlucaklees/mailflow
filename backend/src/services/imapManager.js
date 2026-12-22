@@ -5388,8 +5388,7 @@ export class ImapManager {
             // including self-mail and duplicate deliveries within one mailbox.
 
             let msgCategory = null;
-            const categorize = account.categorization_enabled || await getGlobalCategorizationEnabled(account.user_id);
-            if (categorize) {
+            if (account.categorization_enabled || await getGlobalCategorizationEnabled(account.user_id)) {
               try {
                 const socialDomains = await loadSocialDomains(account.user_id);
                 msgCategory = classifyMessage(parsed.parsedHeaders, parsed.fromEmail, socialDomains);
@@ -5515,8 +5514,10 @@ export class ImapManager {
               }
               this.maybeClassifyNewMessage(account, result.rows[0].id, parsed);
               // Not for mail that was there before MailFlow (see notifyFromUid): adding an account
-              // would send its history to the AI server.
-              if (categorize && folder === 'INBOX' && !(notifyFromUid && Number(parsed.uid) < notifyFromUid)) {
+              // would send its history to the AI server. Whether the account wants this is read from
+              // the database later: `account` is as old as the connection, and saving the setting
+              // does not reconnect.
+              if (folder === 'INBOX' && !(notifyFromUid && Number(parsed.uid) < notifyFromUid)) {
                 toCategorize.push(result.rows[0].id);
               }
             }

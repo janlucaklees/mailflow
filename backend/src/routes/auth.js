@@ -766,7 +766,7 @@ export async function patchPreferences(req, res) {
           threadedView, plaintextEmail, hoverQuickActions, swipeActions,
           expandedAccounts, collapsedFolders, favoriteFolders, recentFolders, fontSize,
           showAppBadge, showFaviconBadge, replyDefault, sidebarWidth,
-          categorizationEnabled, aiCategorizationEnabled, markReadBehavior, markReadDelay, aiActions,
+          categorizationEnabled, markReadBehavior, markReadDelay, aiActions,
           autoLockMinutes, showMobileAvatars, gravatarAvatars, folderSyncInterval,
           folderOrder, senderFavicons, showMessagePreviews, defaultSender,
           conversationMode, hoverActionSet, autoOpenReplyDrafts, afterRemove, darkEmailBodies, listSort,
@@ -776,9 +776,6 @@ export async function patchPreferences(req, res) {
   }
   if (autoOpenReplyDrafts !== undefined && typeof autoOpenReplyDrafts !== 'boolean') {
     return res.status(400).json({ error: 'autoOpenReplyDrafts must be a boolean' });
-  }
-  if (aiCategorizationEnabled !== undefined && typeof aiCategorizationEnabled !== 'boolean') {
-    return res.status(400).json({ error: 'aiCategorizationEnabled must be a boolean' });
   }
   if (darkEmailBodies !== undefined && typeof darkEmailBodies !== 'boolean') {
     return res.status(400).json({ error: 'darkEmailBodies must be a boolean' });
@@ -920,7 +917,6 @@ export async function patchPreferences(req, res) {
       || CASE WHEN $51::boolean IS NOT NULL THEN jsonb_build_object('autosaveDrafts', $51::boolean) ELSE '{}'::jsonb END
       || CASE WHEN $52::text IS NOT NULL THEN jsonb_build_object('undoSendSeconds', $52::text) ELSE '{}'::jsonb END
       || CASE WHEN $53::text IS NOT NULL THEN jsonb_build_object('folderCountInterval', $53::text) ELSE '{}'::jsonb END
-      || CASE WHEN $54::boolean IS NOT NULL THEN jsonb_build_object('aiCategorizationEnabled', $54::boolean) ELSE '{}'::jsonb END
     WHERE id = $1
   `, [req.session.userId, theme ?? null, font ?? null, layout ?? null, notificationSound ?? null,
       pageSize ?? null, scrollMode ?? null, syncInterval ?? null,
@@ -933,7 +929,7 @@ export async function patchPreferences(req, res) {
       showMobileAvatars ?? null, gravatarAvatars ?? null, folderSyncIntervalVal, folderOrderJson, senderFaviconsVal,
       showMessagePreviews ?? null, defaultSenderVal, conversationModeVal, hoverActionSetJson, autoOpenReplyDrafts ?? null,
       afterRemoveVal, darkEmailBodies ?? null, listSortJson, timeFormatVal, sessionDaysVal, autosaveDrafts ?? null,
-      undoSendSecondsVal, folderCountIntervalVal, aiCategorizationEnabled ?? null]);
+      undoSendSecondsVal, folderCountIntervalVal]);
 
   if (sessionDaysVal != null) {
     rememberSessionDays(req.session.userId, sessionDaysVal);

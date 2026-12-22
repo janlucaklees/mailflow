@@ -277,17 +277,16 @@ describe('new-mail alerts on the first sync of a folder (#912)', () => {
 });
 
 describe('AI categorization of new mail', () => {
-  const sorted = { ...account, categorization_enabled: true };
   const queued = () => queueAutoCategory.mock.calls;
 
   it('queues mail that arrives, not what was there when the account was added', async () => {
     const mgr = makeMgr();
     const uids = [501, 502];
-    await mgr.syncMessages(sorted, makeClient({ uids, uidNext: 503 }), 'INBOX', 50, false, true);
+    await mgr.syncMessages(account, makeClient({ uids, uidNext: 503 }), 'INBOX', 50, false, true);
     expect(queued()).toEqual([]);
     uids.push(503);
 
-    await mgr.syncMessages(sorted, makeClient({ uids, uidNext: 504 }), 'INBOX', 50, false, true);
+    await mgr.syncMessages(account, makeClient({ uids, uidNext: 504 }), 'INBOX', 50, false, true);
 
     expect(queued()).toEqual([['acct-912', 'row-503']]);
   });
@@ -299,7 +298,7 @@ describe('AI categorization of new mail', () => {
       queuedBeforeRules = queued().length;
       return { remaining: messages, mutedIds: new Set(), notifyMessages: [] };
     });
-    await makeMgr().syncMessages(sorted, makeClient({ uids: [501], uidNext: 502 }), 'INBOX', 50, false, true);
+    await makeMgr().syncMessages(account, makeClient({ uids: [501], uidNext: 502 }), 'INBOX', 50, false, true);
     expect(queuedBeforeRules).toBe(0);
     expect(queued()).toEqual([['acct-912', 'row-501']]);
   });
@@ -312,7 +311,7 @@ describe('AI categorization of new mail', () => {
       yield* fetchNew(range, fields, options);
       throw new Error('connection lost');
     });
-    await expect(makeMgr().syncMessages(sorted, client, 'INBOX', 50, false, true)).rejects.toThrow('connection lost');
+    await expect(makeMgr().syncMessages(account, client, 'INBOX', 50, false, true)).rejects.toThrow('connection lost');
     expect(cachedUids).toEqual([501]);
     expect(applyInboxRules).not.toHaveBeenCalled();
     expect(queued()).toEqual([]);
@@ -325,16 +324,15 @@ describe('AI categorization of new mail', () => {
       if (/UPDATE folders\s+SET total_count/.test(sql)) throw new Error('connection lost');
       return answer(sql, params);
     });
-    await expect(makeMgr().syncMessages(sorted, makeClient({ uids: [501], uidNext: 502 }), 'INBOX', 50, false, true))
+    await expect(makeMgr().syncMessages(account, makeClient({ uids: [501], uidNext: 502 }), 'INBOX', 50, false, true))
       .rejects.toThrow('connection lost');
     expect(queued()).toEqual([['acct-912', 'row-501']]);
   });
 
-  it('queues nothing for other folders or an account without categories', async () => {
+  it('queues nothing for other folders', async () => {
     const mgr = makeMgr();
     folderRow = { uid_validity: 100, highest_modseq: null, notify_from_uid: 0, notify_uid_validity: 100 };
-    await mgr.syncMessages(sorted, makeClient({ uids: [501], uidNext: 502 }), 'Archive', 50, false, true);
-    await mgr.syncMessages(account, makeClient({ uids: [502], uidNext: 503 }), 'INBOX', 50, false, true);
+    await mgr.syncMessages(account, makeClient({ uids: [501], uidNext: 502 }), 'Archive', 50, false, true);
     expect(queued()).toEqual([]);
   });
 });

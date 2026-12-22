@@ -1,5 +1,5 @@
-// Render test for the switch that lets the AI server sort new mail (Settings → Categories): it shows
-// only where categories are on, and says so when there is no server to do the sorting.
+// Render test for the switch that lets the AI server sort an account's new mail (account settings):
+// it saves with the account, shows only where categories are on, and says why when it cannot work.
 //
 // Same loader hooks as AdminPanel.aiAccess.render.test.js.
 
@@ -57,54 +57,64 @@ const { api } = await import('../utils/api.js');
 const { mailAiApi } = await import('../utils/spamApi.js');
 const AdminPanel = (await import('./AdminPanel.jsx')).default;
 
-const LABEL = 'admin.categories.aiEnabled';
-const toggle = () => document.querySelector(`[role="switch"][aria-label="${LABEL}"]`);
-let root, configured, allowed;
+const ACCOUNT = { id: 'a', name: 'Work', email_address: 'me@example.invalid', enabled: true, color: '#6366f1',
+  imap_host: 'imap.example.invalid', imap_port: 993, smtp_host: 'smtp.example.invalid', smtp_port: 587, smtp_tls: 'STARTTLS',
+  auth_user: 'me@example.invalid', aliases: [], categorization_enabled: true, ai_categorization_enabled: false };
+const toggle = () => document.querySelector('[role="switch"][aria-label="admin.accounts.aiCategorization"]');
+const button = (label) => [...document.querySelectorAll('button')].find(b => b.textContent.trim() === label || b.title === label);
+let root, status, saved;
 
-async function open(state) {
-  useStore.setState({ user: { id: 'u1', isAdmin: false }, adminTab: 'categories', categorizationEnabled: true,
-    aiCategorizationEnabled: false, accounts: [{ id: 'a', name: 'Work', enabled: true, categorization_enabled: false }], ...state });
+async function open(account = {}, state = {}) {
+  useStore.setState({ user: { id: 'u1', isAdmin: false }, adminTab: 'accounts', categorizationEnabled: false,
+    accounts: [{ ...ACCOUNT, ...account }], ...state });
   root = createRoot(document.getElementById('root'));
   await React.act(async () => { root.render(React.createElement(AdminPanel)); });
+  await React.act(async () => button('common.edit').click());
   await React.act(async () => {});
 }
 
 beforeEach(() => {
-  configured = true;
-  allowed = true;
+  status = { configured: true, allowed: true };
+  saved = [];
   api.tagDefinitions = async () => [];
-  api.categories.getSources = async () => ({ sources: [], builtinSets: [] });
-  mailAiApi.getStatus = async () => ({ configured, allowed, waiting: 0, paused: false, lastError: null });
+  api.updateAccount = async (id, data) => { saved.push([id, data]); return { ...ACCOUNT, ...data }; };
+  mailAiApi.getStatus = async () => status;
 });
 afterEach(() => React.act(async () => root.unmount()));
 
-describe('Categories: sorting new mail with AI', () => {
-  test('is off until switched on', async () => {
+describe('Account: sorting new mail with AI', () => {
+  test('is off until switched on, and saves with the account', async () => {
     await open();
     assert.equal(toggle().getAttribute('aria-checked'), 'false');
     await React.act(async () => toggle().click());
-    assert.equal(useStore.getState().aiCategorizationEnabled, true);
     assert.equal(toggle().getAttribute('aria-checked'), 'true');
+    await React.act(async () => button('admin.accounts.saveChanges').click());
+    assert.equal(saved[0][0], 'a');
+    assert.equal(saved[0][1].ai_categorization_enabled, true);
   });
 
   test('cannot be switched on without an AI server, but can be switched off', async () => {
-    configured = false;
+    status = { configured: false, allowed: true };
     await open();
     assert.equal(toggle().disabled, true);
-    assert.ok(document.body.textContent.includes('admin.categories.aiUnavailable'));
-    await React.act(async () => useStore.setState({ aiCategorizationEnabled: true }));
+    assert.ok(document.body.textContent.includes('admin.accounts.aiCategorizationNoServer'));
+    await React.act(async () => root.unmount());
+    await open({ ai_categorization_enabled: true });
     assert.equal(toggle().disabled, false);
   });
 
   test('says so when the admin switched AI off for the user', async () => {
-    allowed = false;
+    status = { configured: true, allowed: false };
     await open();
     assert.equal(toggle().disabled, true);
-    assert.ok(document.body.textContent.includes('admin.categories.aiNotAllowed'));
+    assert.ok(document.body.textContent.includes('admin.accounts.aiCategorizationNotAllowed'));
   });
 
-  test('is not offered while no account has categories', async () => {
-    await open({ categorizationEnabled: false });
+  test('is offered only where categories are on, for the account or for all', async () => {
+    await open({ categorization_enabled: false });
     assert.equal(toggle(), null);
+    await React.act(async () => root.unmount());
+    await open({ categorization_enabled: false }, { categorizationEnabled: true });
+    assert.notEqual(toggle(), null);
   });
 });
