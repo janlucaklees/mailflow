@@ -32,7 +32,7 @@ export async function queueSpamAiCheck(messageId, result) {
 }
 
 export async function runSpamAiCheck(row, { imapManager }) {
-  const settings = await loadSettings(row.account_id);
+  let settings = await loadSettings(row.account_id);
   const details = row.spam_details || {};
   // The second look, or the user, may have settled it since it was queued.
   if (!settings || row.spam_user_override || row.spam_verdict === 'spam'
@@ -44,8 +44,10 @@ export async function runSpamAiCheck(row, { imapManager }) {
   }));
   const verdict = judge(answer, { rulesScore: details.blendedScore || 0 });
 
-  // Minutes can pass while the model thinks. Only a row still where it was, and still undecided,
-  // is written and moved.
+  // Minutes can pass while the model thinks. The user may have switched the check off, or from
+  // moving to marking, and only a row still where it was, and still undecided, is written and moved.
+  settings = await loadSettings(row.account_id);
+  if (!settings) return;
   const { rows } = await query(
     `UPDATE messages SET
        spam_verdict = CASE WHEN $2::boolean THEN 'spam' ELSE spam_verdict END,
