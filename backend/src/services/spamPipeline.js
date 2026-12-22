@@ -117,7 +117,8 @@ export async function classifyAndTagMessage(messageId, opts = {}) {
     SELECT m.*, a.user_id AS owner_id, a.email_address AS account_email,
            a.antispam_enabled, a.folder_mappings, a.trusted_authserv_id,
            u.preferences->>'spamEnabled' AS master_spam_enabled,
-           u.preferences->'spam_thresholds' AS spam_thresholds
+           u.preferences->'spam_thresholds' AS spam_thresholds,
+           u.preferences->>'spamAiMode' AS spam_ai_mode
     FROM messages m
     JOIN email_accounts a ON m.account_id = a.id
     JOIN users u ON u.id = a.user_id
@@ -204,9 +205,11 @@ export async function classifyAndTagMessage(messageId, opts = {}) {
   // the constraint and silently dropped the verdict on the UPDATE.
   const verdict = blended >= spamThreshold ? 'spam' : blended < 0.3 ? 'ham' : 'unsure';
 
-  // Auto-move ONLY on very high confidence AND with a configured spam folder.
+  // Auto-move ONLY on very high confidence AND with a configured spam folder, unless the user
+  // asked for spam to be moved: then everything called spam leaves the inbox.
   // Computed before `details` so the deferred intent is recorded alongside the verdict.
-  const confident = verdict === 'spam' && (decisive || (blended >= autoMoveThreshold && mlActive));
+  const confident = verdict === 'spam' && (decisive || (row.spam_ai_mode === 'move' && isInbox(row))
+    || (blended >= autoMoveThreshold && mlActive));
   const spamFolder = confident
     ? row.folder_mappings?.spam || await resolveSpamFolder(row.account_id, row.folder_mappings)
     : null;
@@ -250,10 +253,12 @@ export async function classifyAndTagMessage(messageId, opts = {}) {
   };
 
   // While this ran, the user may have judged the message, or, before a second look is written, the
-  // model may have called it spam or it may have been moved. All of that outranks this result.
+  // model may have called it spam or it may have been moved. All of that outranks this result, and
+  // short of spam, so does what the model said.
   const written = await query(
     `UPDATE messages SET
-       spam_verdict = $1, spam_score_ml = $2, spam_analyzed_at = NOW(),
+       spam_verdict = CASE WHEN $5::boolean AND $1 <> 'spam' THEN COALESCE(spam_details->'ai'->>'verdict', $1) ELSE $1 END,
+       spam_score_ml = $2, spam_analyzed_at = NOW(),
        spam_details = $3::jsonb || CASE WHEN $5::boolean AND spam_details ? 'ai'
          THEN jsonb_build_object('ai', spam_details->'ai') ELSE '{}'::jsonb END
      WHERE id = $4 AND spam_user_override IS NULL
@@ -266,7 +271,8 @@ export async function classifyAndTagMessage(messageId, opts = {}) {
   // Nothing written: this result is out of date, so nothing is moved for it either.
   if (shouldMove && opts.imap && written?.rowCount !== 0) {
     try {
-      moved = await autoMove(row, spamFolder, opts.imap, messageId);
+      // Opening a message fetches its body, and so the second look. It does not vanish while read.
+      moved = await autoMove(row, spamFolder, opts.imap, messageId, { unreadOnly: Boolean(opts.recheck) });
     } catch (err) {
       console.warn(`spam auto-move failed for message ${messageId}:`, err.message);
     }

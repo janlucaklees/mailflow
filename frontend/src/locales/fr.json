@@ -2252,6 +2252,8 @@
     "records": "enregistrements",
     "howItWorks": "Comment ça marche : vos choix manuels Marquer comme spam / Non-spam entraînent le modèle. Les messages classés automatiquement ne le ré-entraînent jamais. Les règles sont toujours actives ; le modèle ML s'ajoute avec 50+ enregistrements.",
     "badgeLabel": "INDEX SPAM",
+    "unsureLabel": "Spam possible",
+    "unsureTitle": "Ce message est peut-être un spam — cliquer pour les détails",
     "badgeTitle": "Classé automatiquement comme spam — cliquer pour les détails",
     "explainTitle": "Pourquoi marqué comme spam ?",
     "explainVerdict": "Verdict",
@@ -2281,7 +2283,7 @@
       "mode": {
         "off": "Désactivée",
         "tag": "Marquer les messages suspects, les laisser dans la boîte de réception",
-        "move": "Les marquer et déplacer les cas évidents vers le dossier spam"
+        "move": "Déplacer le spam vers le dossier spam, marquer les cas incertains dans la boîte de réception"
       },
       "noServer": "Aucun serveur d'IA n'est encore configuré, rien n'est donc vérifié.",
       "waiting": "{{n}} messages attendent d'être vérifiés",

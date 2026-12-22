@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkClaims, claimedBrand, claimedNameMissingFromDomain, registrableDomain } from './spamClaims.js';
+import { checkClaims, claimedBrand, registrableDomain } from './spamClaims.js';
 
 const names = (email, ctx) => checkClaims({ subject: '', from: '<x@foo-shop.example>', attachments: [], ...email }, ctx).map(c => c.name);
 const html = [{ filename: 'Rechnung_4711.html', type: 'text/html' }];
@@ -84,13 +84,4 @@ it('weighs an address in the display name that is not the sender', () => {
 it('reduces a host to its registrable domain', () => {
   expect(registrableDomain('mail.brand.co.uk')).toBe('brand.co.uk');
   expect(registrableDomain('a.b.brand.de')).toBe('brand.de');
-});
-
-it.each([
-  ['Muster GmbH', 'Muster GmbH', 'x@foo.example', true],
-  ['Muster GmbH', 'Muster GmbH', 'x@muster-shop.example', false],
-  ['PayPal', 'Notifications', 'noreply@github.example', false], // claimed only in the text
-  ['', 'Muster GmbH', 'x@foo.example', false],
-])('claim "%s" under the name "%s" <%s>: contradicted by the headers is %s', (claimed, fromName, from, expected) => {
-  expect(claimedNameMissingFromDomain(claimed, { fromName, from })).toBe(expected);
 });

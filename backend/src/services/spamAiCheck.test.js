@@ -42,19 +42,9 @@ describe('askAboutSpam', () => {
   });
 });
 
-describe('judge', () => {
-  const a = { spam: true, confidence: 0.95, senderFits: 'no' };
-  it.each([
-    ['sure, but only the model says that the sender does not fit', a, 0, { spam: true, move: false }],
-    ['sure, and a rule agrees', { ...a, senderFits: 'unknown' }, 0.4, { spam: true, move: true }],
-    ['sure, but nothing else speaks against it', { ...a, senderFits: 'unknown' }, 0, { spam: true, move: false }],
-    ['fairly sure', { ...a, confidence: 0.85 }, 0, { spam: true, move: false }],
-    ['unsure', { ...a, confidence: 0.6 }, 0.8, { spam: false, move: false }],
-    ['not spam', { ...a, spam: false }, 0.8, { spam: false, move: false }],
-  ])('%s', (_n, input, rulesScore, expected) => { expect(judge(input, { rulesScore })).toEqual(expected); });
-
-  it('moves when the headers contradict the claim too', () => {
-    expect(judge(a, { claimContradicted: true }).move).toBe(true);
-    expect(judge({ ...a, senderFits: 'unknown' }, { claimContradicted: true }).move).toBe(false);
-  });
-});
+it.each([
+  ['spam it is sure of', true, 0.9, 'spam'],
+  ['spam it is not sure of', true, 0.89, 'unsure'],
+  ['surely not spam', false, 0.9, 'ham'],
+  ['not spam, but not surely', false, 0.6, null],
+])('judges %s', (_n, spam, confidence, expected) => { expect(judge({ spam, confidence })).toBe(expected); });

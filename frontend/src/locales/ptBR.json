@@ -2252,6 +2252,8 @@
     "records": "registros",
     "howItWorks": "Como funciona: suas escolhas manuais de Marcar como spam / Não spam treinam o modelo. Mensagens classificadas automaticamente nunca o retreinam. As regras estão sempre ativas; o modelo de ML entra em ação quando você tiver 50+ registros de treinamento.",
     "badgeLabel": "ÍNDICE DE SPAM",
+    "unsureLabel": "Possível spam",
+    "unsureTitle": "Pode ser spam — clique para ver detalhes",
     "badgeTitle": "Classificada automaticamente como spam — clique para ver detalhes",
     "explainTitle": "Por que isto foi marcado como spam?",
     "explainVerdict": "Veredito",
@@ -2281,7 +2283,7 @@
       "mode": {
         "off": "Desativada",
         "tag": "Marcar o que é suspeito e deixar na caixa de entrada",
-        "move": "Marcar e mover os casos claros para a pasta de spam"
+        "move": "Mover spam para a pasta de spam e marcar os casos incertos na caixa de entrada"
       },
       "noServer": "Nenhum servidor de IA foi configurado ainda, então nada é verificado.",
       "waiting": "{{n}} mensagens aguardam verificação",

@@ -147,14 +147,6 @@ function brandCheck(email, { mailingList }) {
     : { name: 'BRAND_SENDER_UNCONFIRMED', weight: 0.4, claimed: brand.name };
 }
 
-/** Whether the display name shows the claimed sender while the address has nothing of that name. */
-export function claimedNameMissingFromDomain(claimed, { fromName, from }) {
-  const domain = domainOf(from);
-  const shown = new Set(wordsOf(fold(fromName)));
-  const names = wordsOf(fold(claimed)).filter(word => word.length >= 3 && !FILLER_WORDS.has(word));
-  return Boolean(domain) && names.some(word => shown.has(word)) && !names.some(word => domain.includes(word));
-}
-
 // "service@paypal.com" <x@other.example>: many clients show only the name.
 function displayAddressMismatch(email) {
   const shown = /[^\s<>"'(),;:]+@([a-z0-9-]+(?:\.[a-z0-9-]+)+)/i.exec(fold(email.fromName))?.[1];

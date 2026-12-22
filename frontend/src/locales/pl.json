@@ -2275,6 +2275,8 @@
     "records": "rekordów",
     "howItWorks": "Jak to działa: Twoje ręczne oznaczenia „Oznacz jako spam” / „Nie spam” trenują model. Wiadomości sklasyfikowane automatycznie nigdy go nie douczają. Reguły są zawsze aktywne; model ML dołącza od 50 rekordów.",
     "badgeLabel": "spam",
+    "unsureLabel": "możliwy spam",
+    "unsureTitle": "To może być spam — kliknij, aby zobaczyć szczegóły",
     "badgeTitle": "Automatycznie sklasyfikowano jako spam — kliknij, aby zobaczyć szczegóły",
     "explainTitle": "Dlaczego oznaczono to jako spam?",
     "explainVerdict": "Werdykt",
@@ -2304,7 +2306,7 @@
       "mode": {
         "off": "Wyłączone",
         "tag": "Oznaczaj podejrzane i zostawiaj w odebranych",
-        "move": "Oznaczaj, a oczywiste przypadki przenoś do folderu spamu"
+        "move": "Przenoś spam do folderu spamu, a niepewne oznaczaj w odebranych"
       },
       "noServer": "Nie skonfigurowano jeszcze serwera AI, więc nic nie jest sprawdzane.",
       "waiting": "Wiadomości czekające na sprawdzenie: {{n}}",

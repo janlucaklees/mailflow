@@ -69,6 +69,7 @@ const { createRoot } = await import('react-dom/client');
 const { act } = React;
 const { useStore } = await import('../store/index.js');
 const { default: SpamAiSettings } = await import('./SpamAiSettings.jsx');
+const { default: SpamBadge } = await import('./SpamBadge.jsx');
 
 const notes = [];
 const saved = [];
@@ -127,4 +128,24 @@ describe('AI check in the antispam settings', () => {
     assert.match(document.body.textContent, /spam\.ai\.waiting \{"n":4\}/);
     assert.match(document.body.textContent, /cannot be reached/);
   });
+});
+
+test('the badge warns about an unsure message in the inbox, and only there', async () => {
+  const badge = async (message) => {
+    const host = document.createElement('div');
+    const badgeRoot = createRoot(host);
+    await act(async () => {
+      useStore.setState({ accounts: [{ id: 'a' }, { id: 'b', folder_mappings: { inbox: 'Eingang' } }] });
+      badgeRoot.render(React.createElement(SpamBadge, { message: { account_id: 'a', folder: 'INBOX', spam_score_ml: 0.5, ...message } }));
+    });
+    const { textContent } = host;
+    await act(async () => badgeRoot.unmount());
+    return textContent;
+  };
+  assert.equal(await badge({ spam_verdict: 'unsure' }), 'spam.unsureLabel');
+  assert.equal(await badge({ spam_verdict: 'unsure', account_id: 'b', folder: 'Eingang' }), 'spam.unsureLabel');
+  assert.equal(await badge({ spam_verdict: 'unsure', folder: 'Sent' }), '');
+  assert.equal(await badge({ spam_verdict: 'unsure', spam_user_override: 'ham' }), '');
+  assert.equal(await badge({ spam_verdict: 'ham' }), '');
+  assert.equal(await badge({ spam_verdict: 'spam', folder: 'Junk' }), 'spam.badgeLabel 50%');
 });
