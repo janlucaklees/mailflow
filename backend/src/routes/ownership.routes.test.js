@@ -226,7 +226,7 @@ const LOOKUPS = {
   'POST /accounts/:id/aliases': ['findOwnedAccount', ACCOUNT_ID, { columns: 'id' }],
   'PUT /accounts/:id/aliases/:aliasId': ['findOwnedAlias', ACCOUNT_ID, ALIAS_ID],
   'DELETE /accounts/:id/aliases/:aliasId': ['findOwnedAlias', ACCOUNT_ID, ALIAS_ID],
-  'GET /accounts/:id/folders': ['findOwnedAccount', ACCOUNT_ID, { columns: 'id' }],
+  'GET /accounts/:id/folders': ['findOwnedAccount', ACCOUNT_ID, { columns: 'id, imap_host, oauth_provider' }],
   'POST /accounts/:id/reindex': ['findOwnedAccount', ACCOUNT_ID, { enabled: true, protocol: 'imap' }],
   'POST /accounts/:id/spam/reset-training': ['findOwnedAccount', ACCOUNT_ID, { columns: 'id' }],
   'GET /spam/authserv-ids': ['findOwnedAccount', ACCOUNT_ID, { columns: 'id, trusted_authserv_id' }],

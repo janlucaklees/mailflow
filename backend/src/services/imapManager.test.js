@@ -237,7 +237,7 @@ describe('providerProfile — host detection', () => {
     expect(profile).toBe(PROVIDERS.mxroute);
     // MXroute counts logins per hosting account, not per mailbox: the periodic work shares an
     // open session rather than logging in. Everything else as generic.
-    expect(profile).toEqual({ ...PROVIDERS.generic, secondaryOverPool: true });
+    expect(profile).toEqual({ ...PROVIDERS.generic, secondaryOverPool: true, statusIntervalMs: 240000, stalenessProbeEvery: 3 });
   });
 
   it.each([
@@ -6462,6 +6462,27 @@ describe('staleness probe discipline (#474 round 5)', () => {
     query.mockImplementation(async sql => ({ rows: sql.includes('MAX(uid)') ? [{ maxuid: 100 }] : [acct] }));
     return { mgr, cycle };
   }
+
+  it('probes MXroute on every third cycle and other providers on each', async () => {
+    const searchesAfter = async (host, cycles) => {
+      const acct = { id: `probe-${host}`, user_id: 'u1', imap_host: host, imap_tls: true, auth_user: 'y', auth_pass: 'enc' };
+      const { cycle } = arrangeCycle(acct);
+      const search = vi.fn().mockResolvedValue([]);
+      ImapFlow.mockImplementation(function () {
+        return Object.assign(new EventEmitter(), {
+          usable: true, connect: vi.fn(async () => {}), close: vi.fn(), noop: vi.fn(async () => true),
+          getMailboxLock: vi.fn().mockResolvedValue({ release: vi.fn() }), search,
+        });
+      });
+      for (let i = 0; i < cycles; i++) await cycle();
+      vi.restoreAllMocks();
+      return search.mock.calls.length;
+    };
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(await searchesAfter('heracles.mxrouting.net', 1)).toBe(1);
+    expect(await searchesAfter('eagle.mxrouting.net', 7)).toBe(3);
+    expect(await searchesAfter('imap.zoho.com', 3)).toBe(3);
+  });
 
   it('skips a secondaryOverPool cycle while blocked with no pooled session to reuse', async () => {
     // A probe here could only trigger a grow the gate will refuse. Scoped to

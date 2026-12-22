@@ -1,7 +1,7 @@
 import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
 vi.mock('./db.js', () => ({ query: vi.fn() }));
 import { query } from './db.js';
-import { validFolderStatus, observeFolder, folderNeedsSync, publicFolderCounts, FolderStatusMonitor, folderStaleMs, STATUS_FOLDER_BATCH, STATUS_STALE_MS } from './folderStatus.js';
+import { validFolderStatus, observeFolder, folderNeedsSync, publicFolderCounts, FolderStatusMonitor, folderStaleMs, statusStaleMs, statusIntervalMs, STATUS_INTERVAL_MS, STATUS_FOLDER_BATCH, STATUS_STALE_MS } from './folderStatus.js';
 const good = { messages: 10, unseen: 3, uidNext: 42, uidValidity: 8n, highestModseq: 9007199254740993n };
 beforeEach(() => { query.mockReset(); });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
@@ -238,5 +238,66 @@ describe('freshness allowance tracks the rotation the monitor actually performs'
     const row = { path: 'Sent', server_counts_at: new Date(0), server_total_count: '1', server_unread_count: '0' };
     expect(publicFolderCounts(row, 200000, { selectableFolders: 16 }).counts_stale).toBe(false);
     expect(publicFolderCounts(row, 200000, { selectableFolders: 6 }).counts_stale).toBe(true);
+  });
+});
+
+describe('a provider can have its counts checked less often', () => {
+  const mxroute = { id: 'mx', user_id: 'u', imap_host: 'heracles.mxrouting.net' };
+  const generic = { id: 'gen', user_id: 'u', imap_host: 'imap.example.com' };
+  const arrange = () => {
+    query.mockImplementation(async sql => sql.includes('SELECT f.*') ? { rows: [{ path: 'INBOX' }] }
+      : sql.includes('nextval') ? { rows: [{ revision: '1', started_at: new Date(0) }] } : { rows: [{ id: 'f' }] });
+    const withClient = vi.fn(async (_a, fn) => fn({ status: async () => good }));
+    return { withClient, monitor: new FolderStatusMonitor({ withClient, enqueueSync: () => true, broadcast: vi.fn() }) };
+  };
+  const checked = withClient => withClient.mock.calls.map(c => c[0].id);
+
+  it('waits four minutes between MXroute checks and one elsewhere', async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    const { monitor, withClient } = arrange();
+    const pass = async () => { await monitor.refresh(mxroute); await monitor.refresh(generic); };
+    await pass();
+    vi.setSystemTime(1_000_000 + 61000);
+    await pass();
+    expect(checked(withClient)).toEqual(['mx', 'gen', 'gen']);
+    vi.setSystemTime(1_000_000 + 241000);
+    await pass();
+    expect(checked(withClient)).toEqual(['mx', 'gen', 'gen', 'mx', 'gen']);
+  });
+
+  it('checks MXroute often enough that the pooled session is not closed for being quiet', () => {
+    // imapflow closes a session with no mailbox selected after five quiet minutes. Checks
+    // further apart than that, plus the scheduler's ten seconds, would each be a new login.
+    expect(statusIntervalMs(mxroute) + 10000).toBeLessThan(5 * 60000);
+    expect(statusIntervalMs(generic)).toBe(STATUS_INTERVAL_MS);
+  });
+
+  it('still checks soon after the user changed something', async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    const { monitor, withClient } = arrange();
+    await monitor.refresh(mxroute);
+    vi.setSystemTime(1_000_000 + 6000);
+    await monitor.refresh(mxroute, { force: true });
+    expect(withClient).toHaveBeenCalledTimes(2);
+  });
+
+  it('never retries a failing account sooner than its normal check', async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { monitor, withClient } = arrange();
+    withClient.mockRejectedValue(new Error('refused'));
+    await monitor.refresh(mxroute);
+    expect(monitor.nextCheck.get('mx')).toBe(1_000_000 + statusIntervalMs(mxroute));
+  });
+
+  it('does not call a count stale between two of its checks', () => {
+    const intervalMs = statusIntervalMs(mxroute);
+    expect(statusStaleMs(STATUS_INTERVAL_MS)).toBe(STATUS_STALE_MS);
+    const inbox = { path: 'INBOX', server_counts_at: new Date(0), server_total_count: '1', server_unread_count: '0' };
+    expect(publicFolderCounts(inbox, intervalMs + 10000, { intervalMs }).counts_stale).toBe(false);
+    expect(publicFolderCounts(inbox, intervalMs + 10000).counts_stale).toBe(true);
+    const sent = { ...inbox, path: 'Sent' };
+    // 16 folders take three cycles to rotate.
+    expect(publicFolderCounts(sent, 3 * intervalMs + 10000, { selectableFolders: 16, intervalMs }).counts_stale).toBe(false);
   });
 });

@@ -3138,6 +3138,7 @@ export class ImapManager {
     // Keys are "${accountId}:${folder}:${uid}" strings.
     this._pendingMoveUids = new Map(); // "acct:folder:uid" -> active guard count (ref-counted)
     this._stalenessCheckRunning = false; // re-entrancy guard for the staleness-probe cycle
+    this._stalenessCycle = 0; // probe cycles run so far, for a provider probed only every Nth
 
     // Health check: every 90 seconds, find any enabled IMAP accounts that have no
     // active connection and no in-progress connect attempt, and reconnect them.
@@ -3274,6 +3275,7 @@ export class ImapManager {
       // connection-limited providers (e.g. iCloud) over their session limit.
       if (this._stalenessCheckRunning) return;
       this._stalenessCheckRunning = true;
+      const cycle = this._stalenessCycle++;
       try {
         for (const accountId of [...this.connections.keys()]) {
           // Skip ONLY when a reconnect is already in flight — that path owns recovery.
@@ -3295,6 +3297,7 @@ export class ImapManager {
             const acct = await query('SELECT * FROM email_accounts WHERE id = $1', [accountId]);
             const account = acct.rows[0];
             if (!account) continue;
+            if (cycle % (providerProfile(account).stalenessProbeEvery ?? 1) !== 0) continue;
             // Our highest synced INBOX UID — the watermark for "have we seen the newest mail".
             const { rows: [w] } = await query(
               "SELECT MAX(uid)::bigint AS maxuid FROM messages WHERE account_id = $1 AND folder = 'INBOX'",
