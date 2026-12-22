@@ -22,7 +22,7 @@ const { drainMailAiQueue, resumeMailAiQueue, startMailAiQueue, stopMailAiQueue }
 describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
   const name = `mailflow_spamai_${randomBytes(4).toString('hex')}`;
   let admin, server, user, account, uid = 0;
-  let aiAnswer;
+  let aiAnswer, whileThinking;
   const asked = [];
   const db = async (sql, params) => (await h.pool.query(sql, params)).rows;
 
@@ -41,8 +41,9 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
     server = createServer((req, res) => {
       let body = '';
       req.on('data', c => { body += c; });
-      req.on('end', () => {
+      req.on('end', async () => {
         asked.push(JSON.parse(JSON.parse(body).messages[1].content));
+        if (whileThinking) await db(whileThinking);
         res.setHeader('Content-Type', 'application/json');
         res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(aiAnswer) } }] }));
       });
@@ -70,6 +71,7 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
     await db("INSERT INTO folders (account_id, path, name) VALUES ($1, 'Junk', 'Junk')", [account.id]);
     facade.moveMessage.mockReset().mockImplementation(async (_a, u) => u + 1000);
     asked.length = 0;
+    whileThinking = null;
     aiAnswer = { claimed_sender: 'Muster GmbH', sender_domain_fits: 'no', kind: 'phishing', reason: 'Absender passt nicht', spam: true, confidence: 0.95 };
     invalidateMailAiConfig();
     resumeMailAiQueue();
@@ -195,5 +197,28 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
     await askModel();
     expect(asked).toEqual([]);
     expect(await db('SELECT * FROM mail_ai_jobs')).toEqual([]);
+  });
+
+  it.each([
+    ['the mode is switched off', `UPDATE users SET preferences = '{}'`],
+    ['AI is switched off for the user', 'UPDATE users SET ai_enabled = false'],
+    ['antispam is switched off for the account', 'UPDATE email_accounts SET antispam_enabled = false'],
+  ])('discards the answer when %s while the model thinks', async (_n, sql) => {
+    const id = await arrive();
+    const before = await read(id);
+    whileThinking = sql;
+    await askModel();
+    expect(asked).toHaveLength(1);
+    expect(await read(id)).toEqual(before);
+    expect(facade.moveMessage).not.toHaveBeenCalled();
+    expect(await db('SELECT * FROM mail_ai_jobs')).toEqual([]);
+  });
+
+  it('only marks when moving is switched off while the model thinks', async () => {
+    const id = await arrive();
+    whileThinking = `UPDATE users SET preferences = '{"spamAiMode":"tag"}'`;
+    await askModel();
+    expect(await read(id)).toMatchObject({ folder: 'INBOX', spam_verdict: 'spam' });
+    expect(facade.moveMessage).not.toHaveBeenCalled();
   });
 });
