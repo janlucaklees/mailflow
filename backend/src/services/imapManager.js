@@ -5191,7 +5191,6 @@ export class ImapManager {
     try {
       const selectedBefore = client.mailbox;
       const lock = await client.getMailboxLock(folder);
-      const toCategorize = [];
       try {
         // The same mailbox object means no SELECT ran, so on a long-lived session the view
         // may be frozen and the UID phase below would see no new mail (see
@@ -5333,6 +5332,7 @@ export class ImapManager {
         const maxKnownUid = Number(max_uid);
 
         let newMessages = [];
+        const toCategorize = [];
         let insertedCount = 0;
         let broadcastedNewMessages = false;
 
@@ -5845,6 +5845,14 @@ export class ImapManager {
           }
         }
 
+        // Only now, so that the block list and inbox rules have run: what they moved, deleted or put
+        // in a category must not reach the AI server. Mail of a sync that fails before this point
+        // keeps the category from its headers.
+        for (const id of toCategorize) {
+          queueAutoCategory(account.id, id)
+            .catch(err => console.warn(`AI categorization not queued (msg ${id}):`, err.message));
+        }
+
         // Inbox-ingest: hand the newly-arrived INBOX rows to any active ingest plugin so it can
         // re-evaluate the affected threads, independent of the unread notification path above —
         // an inbound reply that arrived already \Seen (read on another device) never enters
@@ -5880,13 +5888,6 @@ export class ImapManager {
         return { insertedCount, broadcastedNewMessages };
       } finally {
         lock.release();
-        // Only now, so that the block list and inbox rules have run: what they moved, deleted or put
-        // in a category must not reach the AI server. In the finally, because a sync that fails
-        // after inserting has stored these rows, and no later one sees them as new.
-        for (const id of toCategorize) {
-          queueAutoCategory(account.id, id)
-            .catch(err => console.warn(`AI categorization not queued (msg ${id}):`, err.message));
-        }
       }
     } catch (err) {
       console.error(`Message sync error for ${logAccount(account)}/${folder}:`, extractImapError(err));

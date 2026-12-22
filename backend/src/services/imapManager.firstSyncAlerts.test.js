@@ -304,7 +304,21 @@ describe('AI categorization of new mail', () => {
     expect(queued()).toEqual([['acct-912', 'row-501']]);
   });
 
-  it('still queues mail that was stored when the sync fails afterwards', async () => {
+  it('queues nothing when the sync fails before the inbox rules have run', async () => {
+    folderRow = { uid_validity: 100, highest_modseq: null, notify_from_uid: 0, notify_uid_validity: 100 };
+    const client = makeClient({ uids: [501], uidNext: 502 });
+    const fetchNew = client.fetch.getMockImplementation();
+    client.fetch.mockImplementation(async function* (range, fields, options) {
+      yield* fetchNew(range, fields, options);
+      throw new Error('connection lost');
+    });
+    await expect(makeMgr().syncMessages(sorted, client, 'INBOX', 50, false, true)).rejects.toThrow('connection lost');
+    expect(cachedUids).toEqual([501]);
+    expect(applyInboxRules).not.toHaveBeenCalled();
+    expect(queued()).toEqual([]);
+  });
+
+  it('still queues mail that was stored when the sync fails after the rules', async () => {
     folderRow = { uid_validity: 100, highest_modseq: null, notify_from_uid: 0, notify_uid_validity: 100 };
     const answer = query.getMockImplementation();
     query.mockImplementation(async (sql, params) => {

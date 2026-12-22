@@ -4408,6 +4408,7 @@ function CategoriesSection({ initialSubTab }) {
     accounts, categorizationEnabled, setCategorizationEnabled, aiCategorizationEnabled, setAiCategorizationEnabled,
   } = useStore();
   const [aiAvailable, setAiAvailable] = useState(null);
+  const [aiAllowed, setAiAllowed] = useState(true);
   const [sources, setSources] = useState([]);
   const [builtinSets, setBuiltinSets] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -4424,7 +4425,7 @@ function CategoriesSection({ initialSubTab }) {
       .then(({ sources: s, builtinSets: bs }) => { setSources(s); setBuiltinSets(bs); })
       .catch(console.error)
       .finally(() => setLoading(false));
-    mailAiApi.getStatus().then(s => setAiAvailable(s?.configured === true)).catch(() => {});
+    mailAiApi.getStatus().then(s => { setAiAvailable(s?.configured === true && s.allowed === true); setAiAllowed(s?.allowed === true); }).catch(() => {});
   }, []);
 
   const enabledAccounts = categorizationEnabled ? accounts : accounts.filter(a => a.categorization_enabled);
@@ -4562,7 +4563,7 @@ function CategoriesSection({ initialSubTab }) {
             <div style={{ fontSize: 13, color: 'var(--text-primary)', fontWeight: 500 }}>{t('admin.categories.aiEnabled')}</div>
             <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 2 }}>{t('admin.categories.aiEnabledDesc')}</div>
             {aiAvailable === false && (
-              <div style={{ fontSize: 11, color: 'var(--red)', marginTop: 2 }}>{t('admin.categories.aiUnavailable')}</div>
+              <div style={{ fontSize: 11, color: 'var(--red)', marginTop: 2 }}>{t(aiAllowed ? 'admin.categories.aiUnavailable' : 'admin.categories.aiNotAllowed')}</div>
             )}
           </div>
         </div>

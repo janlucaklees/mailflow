@@ -59,7 +59,7 @@ const AdminPanel = (await import('./AdminPanel.jsx')).default;
 
 const LABEL = 'admin.categories.aiEnabled';
 const toggle = () => document.querySelector(`[role="switch"][aria-label="${LABEL}"]`);
-let root, configured;
+let root, configured, allowed;
 
 async function open(state) {
   useStore.setState({ user: { id: 'u1', isAdmin: false }, adminTab: 'categories', categorizationEnabled: true,
@@ -71,9 +71,10 @@ async function open(state) {
 
 beforeEach(() => {
   configured = true;
+  allowed = true;
   api.tagDefinitions = async () => [];
   api.categories.getSources = async () => ({ sources: [], builtinSets: [] });
-  mailAiApi.getStatus = async () => ({ configured, waiting: 0, paused: false, lastError: null });
+  mailAiApi.getStatus = async () => ({ configured, allowed, waiting: 0, paused: false, lastError: null });
 });
 afterEach(() => React.act(async () => root.unmount()));
 
@@ -93,6 +94,13 @@ describe('Categories: sorting new mail with AI', () => {
     assert.ok(document.body.textContent.includes('admin.categories.aiUnavailable'));
     await React.act(async () => useStore.setState({ aiCategorizationEnabled: true }));
     assert.equal(toggle().disabled, false);
+  });
+
+  test('says so when the admin switched AI off for the user', async () => {
+    allowed = false;
+    await open();
+    assert.equal(toggle().disabled, true);
+    assert.ok(document.body.textContent.includes('admin.categories.aiNotAllowed'));
   });
 
   test('is not offered while no account has categories', async () => {

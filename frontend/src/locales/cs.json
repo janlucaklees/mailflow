@@ -1350,6 +1350,7 @@
       "aiEnabled": "Třídit novou poštu pomocí AI",
       "aiEnabledDesc": "Každá nová zpráva v doručené poště se na pozadí odešle serveru AI pro příchozí poštu, který vybere její kategorii. Odesílá se odesílatel, předmět a začátek textu. Vaše vlastní volby a pravidla mají vždy přednost.",
       "aiUnavailable": "Server AI pro příchozí poštu ještě není nastaven, takže se nová pošta třídí pouze podle vestavěných pravidel.",
+      "aiNotAllowed": "AI není pro váš účet dostupná, takže se nová pošta třídí pouze podle vestavěných pravidel.",
       "sourcesTitle": "Zdroje kategorie Sociální sítě",
       "sourcesDesc": "Pomocí domén se nastavuje pouze kategorie Sociální sítě. Přidejte domény odesílatelů nebo e-mailové adresy, které do ní chcete zařadit — fungují také vestavěné seznamy a odběry z URL. Newslettery, Propagace a Automatické zprávy se rozpoznávají automaticky ze záhlaví e-mailů, proto je nelze přiřadit podle domény.",
       "addManualPh": "např. twitter.com",

@@ -1883,6 +1883,7 @@
       "aiEnabled": "Sortuj nową pocztę za pomocą AI",
       "aiEnabledDesc": "Każda nowa wiadomość w skrzynce odbiorczej trafia w tle do serwera AI dla poczty przychodzącej, który wybiera jej kategorię. Wysyłani są nadawca, temat i początek treści. Twoje własne wybory i reguły zawsze mają pierwszeństwo.",
       "aiUnavailable": "Serwer AI dla poczty przychodzącej nie jest jeszcze skonfigurowany, więc nowa poczta jest sortowana tylko według wbudowanych reguł.",
+      "aiNotAllowed": "AI nie jest dostępne dla Twojego konta, więc nowa poczta jest sortowana tylko według wbudowanych reguł.",
       "sourcesTitle": "Źródła kategorii społecznościowych",
       "sourcesDesc": "Tylko kategoria Społecznościowe jest ustalana na podstawie domen. Dodaj domeny nadawców lub adresy e-mail, aby klasyfikować je jako Społecznościowe — działają też wbudowane zestawy i subskrypcje URL. Kategorie Newsletter, Promocje i Automatyczne są wykrywane automatycznie na podstawie nagłówków wiadomości, więc nie można ich mapować według domeny.",
       "addManualPh": "np. twitter.com",

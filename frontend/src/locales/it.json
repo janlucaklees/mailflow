@@ -1864,6 +1864,7 @@
       "aiEnabled": "Classifica la nuova posta con l'IA",
       "aiEnabledDesc": "Ogni nuovo messaggio della posta in arrivo viene inviato in background al server di IA per la posta in arrivo, che ne sceglie la categoria. Vengono inviati mittente, oggetto e inizio del testo. Le tue scelte e le tue regole hanno sempre la precedenza.",
       "aiUnavailable": "Nessun server di IA è ancora configurato per la posta in arrivo, quindi la nuova posta viene classificata solo con le regole integrate.",
+      "aiNotAllowed": "L'IA non è disponibile per il tuo account, quindi la nuova posta viene classificata solo con le regole integrate.",
       "sourcesTitle": "Fonti della categoria Social",
       "sourcesDesc": "Solo la categoria Social si imposta tramite domini. Aggiungi domini o indirizzi email da classificare come Social — sono disponibili anche set integrati e iscrizioni URL. Le altre categorie vengono rilevate automaticamente dagli header delle email e non possono essere mappate per dominio.",
       "addManualPh": "ad es. twitter.com",

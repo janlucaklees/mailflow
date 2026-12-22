@@ -1866,6 +1866,7 @@
       "aiEnabled": "AI로 새 메일 분류",
       "aiEnabledDesc": "받은편지함의 새 메시지는 모두 백그라운드에서 수신 메일용 AI 서버로 전송되어 카테고리가 정해집니다. 보낸 사람, 제목, 본문 앞부분이 전송됩니다. 직접 선택한 카테고리와 규칙이 항상 우선합니다.",
       "aiUnavailable": "수신 메일용 AI 서버가 아직 설정되지 않아 새 메일이 기본 규칙으로만 분류됩니다.",
+      "aiNotAllowed": "이 계정에서는 AI를 사용할 수 없어 새 메일이 기본 규칙으로만 분류됩니다.",
       "sourcesTitle": "소셜 카테고리 소스",
       "refresh": "새로 고침",
       "urlSubPh": "https://example.com/social-domains.txt",

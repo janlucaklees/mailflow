@@ -1864,6 +1864,7 @@
       "aiEnabled": "Sort new mail with AI",
       "aiEnabledDesc": "Each new inbox message goes to the AI server for incoming mail in the background, which picks its category. Sender, subject and the start of the text are sent. Your own choices and rules always win.",
       "aiUnavailable": "No AI server for incoming mail is set up yet, so new mail is sorted by the built-in rules only.",
+      "aiNotAllowed": "AI is switched off for your account, so new mail is sorted by the built-in rules only.",
       "sourcesTitle": "Social category sources",
       "sourcesDesc": "Only the Social category is set by domains. Add sender domains or email addresses to classify as Social — built-in sets and URL subscriptions also work. Newsletter, Promotion, and Automated are detected automatically from email headers, so they can't be mapped by domain.",
       "addManualPh": "e.g. twitter.com",
