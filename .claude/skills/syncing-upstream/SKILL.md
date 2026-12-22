@@ -1,6 +1,6 @@
 ---
 name: syncing-upstream
-description: Use when JLK's MailFlow fork has to catch up with upstream maathimself/mailflow — the weekly scheduled sync, or by hand: tags what JLK merged into main, merges upstream/main into main through a sync PR, and replaces one of JLK's features only together with a migration of his data.
+description: Use when JLK's MailFlow fork has to catch up with upstream maathimself/mailflow — the weekly scheduled sync, or by hand: tags what JLK merged into main, merges upstream/main into main through a sync PR, and replaces one of JLK's features only together with a migration of his data. Every run also checks which of JLK's changes could become plugins.
 ---
 
 # Syncing the fork with upstream
@@ -75,7 +75,7 @@ its replacement, a step that was unclear or wrong, a rule that did not fit what 
 concrete changes, no impressions.
 
 - Every report ends with a section `Skill feedback`: one line per change, or `None.`
-- When there is any, step 6 opens **one separate PR** that makes those changes, apart from the
+- When there is any, step 7 opens **one separate PR** that makes those changes, apart from the
   sync PR so JLK can merge updates and skill changes independently: worktree `.skill-worktree`
   from `origin/main`, branch `tooling/skill-feedback-<YYYY-MM-DD>`, base `main`, title
   `docs: syncing-upstream feedback <YYYY-MM-DD>`. Its `## For you` names each change and what in
@@ -109,6 +109,7 @@ upstream ships itself. JLK is only called in when he has to do or decide somethi
 - a conflict you cannot resolve with confidence;
 - a red check;
 - a feature decision: upstream changes or drops behaviour his changes or his use rely on;
+- one of JLK's changes can newly move into a plugin, fully or in part (step 5);
 - a step with no way back that the merge does not already cover.
 
 `## For you` lists exactly these cases, one line each. When there are none it says
@@ -143,7 +144,8 @@ Nothing new, or only tooling → skip.
 
 ### 2. Anything new upstream?
 
-`upstream/main` already an ancestor of `origin/main` → go to step 6.
+`upstream/main` already an ancestor of `origin/main` → skip steps 3 and 4,
+do step 5 on `origin/main`, then go to step 7.
 An open PR from an earlier run (head `sync/upstream-*`, base `main`) → `git switch` to it and
 continue there, updating its title and body later. Otherwise
 `git switch -c sync/upstream-<YYYY-MM-DD>`.
@@ -153,7 +155,7 @@ continue there, updating its title and body later. Otherwise
 `git merge upstream/main`, a normal merge commit. Resolve conflicts so that both upstream's change
 and JLK's behaviour survive. Record every conflicted file, what each side did and how it was
 resolved. A conflict you cannot resolve with confidence: finish the merge as best you can and make
-the PR a draft (step 5).
+the PR a draft (step 6).
 
 Migrations: both sides number files in `backend/migrations/`. Two files with the same number are
 how the fork already lives (`0081_*` twice); never renumber an applied migration of either side,
@@ -183,7 +185,33 @@ seamlessly into upstream's implementation.
 - No faithful migration possible, or upstream covers only part of the feature → no removal PR.
   The finding goes into the sync PR's `## For you`, and JLK's implementation stays.
 
-### 5. Check and open the PR(s)
+### 5. Could JLK's changes be plugins by now?
+
+Runs every time, also when upstream brought nothing new. The less the fork changes in core, the
+fewer conflicts each merge brings. This step only assesses; it never moves code.
+
+- How far the plugin system is: read `backend/src/plugins/README.md`, `backend/src/plugins/api.js`
+  (all a plugin may import), `backend/src/plugins/registry.js`, `backend/src/plugins/gtd/index.js`
+  (the reference plugin) and `frontend/src/plugins/registry.js` in the worktree. After a merge,
+  `git log` on both `plugins/` folders since the previous merge base shows what is new.
+- Go through JLK's changes (see "The fork"), grouped by feature, one verdict each:
+  - **yes**: everything it needs is in `api.js`, the hooks and the frontend slots;
+  - **partly**: name the part that can move and the part that stays in core;
+  - **not yet**: name the exact missing capability, hook or slot;
+  - **no**: it changes core behaviour itself, such as the IMAP engine's timing.
+- A verdict rests on the code: name the capabilities, hooks and slots the feature would use. A
+  plugin that would have to import past `api.js`, or lose behaviour or stored data, is not a
+  **yes**. For **yes** and **partly**, add the rough effort and which data would have to migrate.
+- Compare with the section `Plugin check` of the newest earlier sync PR that has one
+  (`gh pr list -R janlucaklees/mailflow --state all --json number,headRefName,body`). A verdict
+  that newly became **yes** or **partly** goes into `## For you` with a recommendation; without an
+  earlier section, every **yes** and **partly** counts as new. Known verdicts are not repeated
+  there.
+- Write the section `Plugin check`: one or two lines on how far the plugin system is and what
+  changed in it, then one line per feature. It goes into the sync PR's body and the final report;
+  without a sync PR, into the final report only.
+
+### 6. Check and open the PR(s)
 
 Push each branch (`git push -u origin <branch>`, network errors retried up to 4 times) and open
 its PR **as a draft**; GitHub's CI then runs the checks. Wait for them with
@@ -197,14 +225,14 @@ only the failing step with `gh run view <id> -R janlucaklees/mailflow --log-fail
   unsure conflict). A removal PR (step 4) always stays a draft; its body states its CI result.
 - Body: `## For you` (only the cases of "Does JLK need to act?", with the link to any removal PR),
   then what came in from upstream in one or two lines, every conflict and how it was resolved,
-  every mechanical adaptation, the CI result, the upstream versions covered and the upstream
-  commits/PRs merged.
+  every mechanical adaptation, the section `Plugin check` (step 5), the CI result, the upstream
+  versions covered and the upstream commits/PRs merged.
 
-### 6. Clean up and report
+### 7. Clean up and report
 
 If there is skill feedback, open or update its PR (section "Skill feedback"). Then
 `cd /home/jlk/Projects/mailflow`, `git worktree remove .sync-worktree --force` and, if created,
 `git worktree remove .skill-worktree --force`. Final message in English, short: what was tagged
 and whether its image published, the sync PR link and state (regular or draft and why), any
-replaced feature and its removal PR, anything blocked, and the section `Skill feedback` with the
-link to its PR.
+replaced feature and its removal PR, anything blocked, the section `Plugin check` (step 5), and the
+section `Skill feedback` with the link to its PR.
