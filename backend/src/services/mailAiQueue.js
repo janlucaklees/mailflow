@@ -28,6 +28,7 @@ const EXPIRY_DAYS = 3;
 const tasks = new Map();
 let imapManager = null;
 let timer = null;
+let wakeAt = 0;
 let running = false;
 let started = false;
 let pauseMs = 0;
@@ -97,16 +98,18 @@ async function runJob(job) {
   return finish(job);
 }
 
+const postpone = (job, attempts) => query(
+  `UPDATE mail_ai_jobs SET attempts = $3, next_at = NOW() + $4::int * interval '1 millisecond'
+   WHERE message_id = $1 AND task = $2`,
+  [job.message_id, job.task, attempts, RETRY_MS],
+);
+
 async function retryLater(job, err) {
   if (job.attempts + 1 >= MAX_ATTEMPTS) {
     console.warn(`Mail AI: ${job.task} gave up on message ${job.message_id} after ${MAX_ATTEMPTS} attempts: ${err.message}`);
     return finish(job);
   }
-  return query(
-    `UPDATE mail_ai_jobs SET attempts = attempts + 1, next_at = NOW() + $3::int * interval '1 millisecond'
-     WHERE message_id = $1 AND task = $2`,
-    [job.message_id, job.task, RETRY_MS],
-  );
+  return postpone(job, job.attempts + 1);
 }
 
 function pause(err) {
@@ -130,6 +133,13 @@ export async function drainMailAiQueue() {
         lastError = null;
       } catch (err) {
         if (err.retryable) { pause(err); return; }
+        if (err.timedOut) {
+          // The message may be too much for the model, or the server hangs. The first timeout
+          // counts against the message; while nothing gets an answer, the server is to blame.
+          await (pauseMs ? postpone(job, job.attempts) : retryLater(job, err));
+          pause(err);
+          return;
+        }
         lastError = err.message;
         await retryLater(job, err);
       }
@@ -139,18 +149,31 @@ export async function drainMailAiQueue() {
   }
 }
 
+// Only ever brings the next run forward: mail that keeps arriving must not put it off for good.
 function schedule(delayMs) {
   if (!started) return;
+  const at = Date.now() + Math.min(delayMs, IDLE_MS);
+  if (timer && wakeAt <= at) return;
   clearTimeout(timer);
+  wakeAt = at;
   timer = setTimeout(async () => {
+    timer = null;
+    let next = IDLE_MS;
     try {
       await drainMailAiQueue();
+      next = await msUntilNextJob();
     } catch (err) {
       console.warn('Mail AI queue failed:', err.message);
     }
-    schedule(IDLE_MS);
-  }, Math.min(delayMs, IDLE_MS));
+    schedule(next);
+  }, at - Date.now());
   timer.unref?.();
+}
+
+async function msUntilNextJob() {
+  const { rows } = await query('SELECT EXTRACT(EPOCH FROM MIN(next_at) - NOW()) * 1000 AS ms FROM mail_ai_jobs');
+  // Still due after a run means that nothing can run right now.
+  return rows[0].ms > 0 ? Number(rows[0].ms) + 100 : IDLE_MS;
 }
 
 export function startMailAiQueue(manager) {
@@ -163,4 +186,5 @@ export function startMailAiQueue(manager) {
 export function stopMailAiQueue() {
   started = false;
   clearTimeout(timer);
+  timer = null;
 }

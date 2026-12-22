@@ -136,6 +136,7 @@ function connectionTo(server) {
         yield {
           uid,
           size: c.size ?? 100,
+          ...(query.internalDate ? { internalDate: c.internalDate } : {}),
           envelope: { messageId: c.messageId, subject: c.subject, from: [{ address: c.from ?? 'sender@example.com' }], date: new Date('2026-10-01T10:00:00Z') },
         };
       }
@@ -312,6 +313,22 @@ describe('move on a server without MOVE, when the COPY succeeds', () => {
     await expect(mgr.moveMessage(acct, 5, 'INBOX', 'Archive')).resolves.toBe(1);
     expect(server.folders.INBOX.uids).toEqual([4, 6]);
     expect(server.folders.Archive.uids).toEqual([1]);
+  });
+
+  it('with expectRow, moves the message the row describes, by Message-ID or without one', async () => {
+    await expect(mgr.moveMessage(acct, 5, 'INBOX', 'Archive', { expectRow: { message_id: '<inbox-5@example.com>' } })).resolves.toBe(1);
+    const date = new Date('2026-10-01T10:00:00Z');
+    server.content.set('INBOX:6', { from: 'a@example.com', internalDate: date });
+    await expect(mgr.moveMessage(acct, 6, 'INBOX', 'Archive', { expectRow: { message_id: null, date, from_email: 'a@example.com' } })).resolves.toBe(2);
+  });
+
+  it('with expectRow, moves nothing when the uid holds another message or none', async () => {
+    await expect(mgr.moveMessage(acct, 5, 'INBOX', 'Archive', { expectRow: { message_id: '<other@example.com>' } })).resolves.toBe(false);
+    await expect(mgr.moveMessage(acct, 99, 'INBOX', 'Archive', { expectRow: { message_id: '<gone@example.com>' } })).resolves.toBe(false);
+    server.failFetchIn = 'INBOX';
+    await expect(mgr.moveMessage(acct, 5, 'INBOX', 'Archive', { expectRow: { message_id: '<inbox-5@example.com>' } })).rejects.toThrow(/could not be checked/);
+    expect(server.folders.INBOX.uids).toEqual([4, 5, 6]);
+    expect(server.folders.Archive.uids).toEqual([]);
   });
 
   it('moveMessageGetNewUid still moves the message and returns its new UID', async () => {

@@ -9,7 +9,9 @@ import { getMailAiConfig } from './mailAi.js';
 import { enqueueMailAiJob, registerMailAiTask } from './mailAiQueue.js';
 import { askAboutSpam, describeEmail, judge } from './spamAiCheck.js';
 import { autoMove, isInbox } from './spamPipeline.js';
+import { claimedNameMissingFromDomain } from './spamClaims.js';
 import { normalizeAuthservId } from './spamParser.js';
+import { hasMailingListHeaders } from './spamRules.js';
 import { resolveSpamFolder } from '../utils/mailUtils.js';
 
 async function loadSettings(accountId) {
@@ -35,14 +37,22 @@ export async function runSpamAiCheck(row, { imapManager }) {
   let settings = await loadSettings(row.account_id);
   const details = row.spam_details || {};
   // The second look, or the user, may have settled it since it was queued.
-  if (!settings || row.spam_user_override || row.spam_verdict === 'spam'
+  if (!settings || row.spam_user_override
       || !isInbox({ ...row, folder_mappings: settings.folder_mappings })) return;
+  if (row.spam_verdict === 'spam') {
+    // An earlier run got the answer but not the message moved. The model is not asked again.
+    if (details.ai?.movePending) await moveToSpam(row, settings, imapManager);
+    return;
+  }
 
   const answer = await askAboutSpam(describeEmail(row, {
     headers: details.headers || {},
     trustedAuthservId: normalizeAuthservId(settings.trusted_authserv_id),
   }));
-  const verdict = judge(answer, { rulesScore: details.blendedScore || 0 });
+  // Judged from the headers alone, so text in the message cannot talk the model into a move.
+  const claimContradicted = !hasMailingListHeaders(details.headers || {})
+    && claimedNameMissingFromDomain(answer.claimedSender, { fromName: row.from_name, from: row.from_email });
+  const verdict = judge(answer, { rulesScore: details.blendedScore || 0, claimContradicted });
 
   // Minutes can pass while the model thinks. The user may have switched the check off, or from
   // moving to marking, and only a row still where it was, and still undecided, is written and moved.
@@ -57,27 +67,37 @@ export async function runSpamAiCheck(row, { imapManager }) {
        AND folder = $5 AND uid = $6 AND is_deleted = false
      RETURNING *`,
     [row.id, verdict.spam, answer.confidence,
-      JSON.stringify({ ai: answer, ...(verdict.spam ? { method: 'ai' } : {}) }), row.folder, row.uid],
+      JSON.stringify({ ai: { ...answer, ...(verdict.move ? { movePending: true } : {}) }, ...(verdict.spam ? { method: 'ai' } : {}) }),
+      row.folder, row.uid],
   );
   const current = rows[0];
   if (!current || !verdict.spam) return;
 
-  // A message somebody has already opened does not vanish from under them.
-  if (settings.mode === 'move' && verdict.move && !current.is_read) {
-    const spamFolder = await resolveSpamFolder(row.account_id, settings.folder_mappings);
-    const account = (await query('SELECT * FROM email_accounts WHERE id = $1', [row.account_id])).rows[0];
-    if (spamFolder && account) {
-      try {
-        await autoMove({ ...current, owner_id: settings.owner_id, account_email: settings.account_email },
-          spamFolder, imapManager.spamMoveFacade(account), row.id);
-        return;
-      } catch (err) {
-        // The verdict stands, so the message keeps its badge; asking the model again would not help.
-        console.warn(`Mail AI: moving message ${row.id} to spam failed: ${err.message}`);
+  if (verdict.move) await moveToSpam(current, settings, imapManager);
+  else announce(current, settings, imapManager);
+}
+
+const announce = (row, settings, imapManager) => imapManager?.broadcast(
+  { type: 'folder_updated', folder: row.folder, accountId: row.account_id }, settings.owner_id);
+
+// Throws when the move fails, so the queue tries it again. The badge stays either way.
+async function moveToSpam(row, settings, imapManager) {
+  let moved = false;
+  try {
+    // A message somebody has already opened does not vanish from under them.
+    if (settings.mode === 'move' && !row.is_read) {
+      const spamFolder = await resolveSpamFolder(row.account_id, settings.folder_mappings);
+      const account = (await query('SELECT * FROM email_accounts WHERE id = $1', [row.account_id])).rows[0];
+      if (spamFolder && account) {
+        moved = await autoMove({ ...row, owner_id: settings.owner_id, account_email: settings.account_email },
+          spamFolder, imapManager.spamMoveFacade(account), row.id, { unreadOnly: true });
       }
     }
+  } catch (err) {
+    throw new Error(`moving the message to spam failed: ${err.message}`, { cause: err });
+  } finally {
+    if (!moved) announce(row, settings, imapManager);
   }
-  imapManager?.broadcast({ type: 'folder_updated', folder: row.folder, accountId: row.account_id }, settings.owner_id);
 }
 
 registerMailAiTask('spam', runSpamAiCheck);

@@ -113,6 +113,41 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('mail AI queue in Postg
     expect(await getMailAiQueueStatus()).toEqual({ waiting: 0, paused: false, lastError: null });
   });
 
+  it('counts the first timeout against the message, and the ones of a hanging server not', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    run.mockRejectedValue(Object.assign(new Error('slow'), { timedOut: true }));
+    const clock = vi.spyOn(Date, 'now');
+    await enqueueMailAiJob('one', await addMessage(), { delayMs: 0 });
+    const start = Date.now();
+    for (let i = 1; i <= 5; i += 1) {
+      clock.mockReturnValue(start + i * 3600_000); // past any pause
+      await dueNow();
+      await drainMailAiQueue();
+      expect(run).toHaveBeenCalledTimes(i);
+      expect((await jobs())[0].attempts).toBe(1);
+    }
+    clock.mockRestore();
+  });
+
+  it('runs although mail keeps arriving', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    startMailAiQueue(imapManager);
+    try {
+      const first = await addMessage();
+      await enqueueMailAiJob('one', first);
+      await db('UPDATE mail_ai_jobs SET next_at = NOW()');
+      for (let i = 0; i < 3; i += 1) {
+        await vi.advanceTimersByTimeAsync(5000);
+        await enqueueMailAiJob('one', await addMessage());
+      }
+      await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+      expect(run.mock.calls[0][0].id).toBe(first);
+    } finally {
+      stopMailAiQueue();
+      vi.useRealTimers();
+    }
+  });
+
   it('queues nothing without a configured server', async () => {
     getMailAiConfig.mockResolvedValueOnce(null);
     expect(await enqueueMailAiJob('one', await addMessage())).toBe(false);

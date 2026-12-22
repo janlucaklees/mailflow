@@ -120,9 +120,14 @@ describe('completeJson', () => {
     await expect(ask(fetchFn)).rejects.toMatchObject({ name: 'MailAiError', retryable });
   });
 
-  it('counts a timeout against the message, not the server', async () => {
+  it('reports a timeout as such, since the message or the server can be the cause', async () => {
     const hang = (_u, { signal }) => new Promise((_, reject) => { signal.addEventListener('abort', () => reject(signal.reason)); });
-    await expect(ask(hang, 10)).rejects.toMatchObject({ retryable: false, message: expect.stringMatching(/in time/) });
+    await expect(ask(hang, 10)).rejects.toMatchObject({ retryable: false, timedOut: true, message: expect.stringMatching(/in time/) });
+  });
+
+  it('never repeats the key from an error, however the server spells it', async () => {
+    const echo = async () => new Response('{"error":{"message":"bad key \\u0073ecret"}}', { status: 401 });
+    await expect(ask(echo)).rejects.toThrow('The AI server answered 401: bad key [redacted]');
   });
 
   it('sends nothing when no server is configured', async () => {

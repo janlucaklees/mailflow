@@ -106,7 +106,8 @@ const round = (n, places = 3) => Math.round(n * 10 ** places) / 10 ** places;
  *     record whether a move was warranted, but never move. Set by the backfill path,
  *     which classifies a whole mailbox at once (see the auto-move note below).
  *   @param {Object} [opts.imap] — injected imapManager facade for the
- *     auto-move: moveMessage(account, uid, fromFolder, toFolder),
+ *     auto-move: moveMessage(account, uid, fromFolder, toFolder, { expectRow }),
+ *     oneMoveAtATime(fn),
  *     _guardMoveUid(accountId, folder, uid), _unguardMoveUid(...),
  *     broadcast(payload, userId). Without it the message is only tagged.
  * @returns {Promise<Object|null>} summary or null when skipped.
@@ -248,15 +249,21 @@ export async function classifyAndTagMessage(messageId, opts = {}) {
     autoMoveDeferred: wouldAutoMove && deferAutoMove,
   };
 
+  // While this ran, the user may have judged the message, or, before a second look is written, the
+  // model may have called it spam or it may have been moved. All of that outranks this result.
   const written = await query(
     `UPDATE messages SET
-       spam_verdict = $1, spam_score_ml = $2, spam_analyzed_at = NOW(), spam_details = $3
-     WHERE id = $4 AND spam_user_override IS NULL`,
-    [verdict, decisive ? blended : mlProbability ?? rules.score, JSON.stringify(details), messageId],
+       spam_verdict = $1, spam_score_ml = $2, spam_analyzed_at = NOW(),
+       spam_details = $3::jsonb || CASE WHEN $5::boolean AND spam_details ? 'ai'
+         THEN jsonb_build_object('ai', spam_details->'ai') ELSE '{}'::jsonb END
+     WHERE id = $4 AND spam_user_override IS NULL
+       AND (NOT $5::boolean OR (spam_verdict IS DISTINCT FROM 'spam' AND folder = $6 AND uid = $7))`,
+    [verdict, decisive ? blended : mlProbability ?? rules.score, JSON.stringify(details), messageId,
+      Boolean(opts.recheck), row.folder, row.uid],
   );
 
   let moved = false;
-  // Nothing written: the user judged the message in the meantime, so it stays where they put it.
+  // Nothing written: this result is out of date, so nothing is moved for it either.
   if (shouldMove && opts.imap && written?.rowCount !== 0) {
     try {
       moved = await autoMove(row, spamFolder, opts.imap, messageId);
@@ -280,13 +287,32 @@ export async function classifyAndTagMessage(messageId, opts = {}) {
   };
 }
 
-async function autoMove(row, spamFolder, imap, messageId) {
+/**
+ * Move one message to the spam folder. Resolves false, having changed nothing, when the message
+ * is no longer the one that was judged.
+ */
+async function autoMove(row, spamFolder, imap, messageId, opts = {}) {
+  const move = () => moveIfUnchanged(row, spamFolder, imap, messageId, opts);
+  return imap.oneMoveAtATime ? imap.oneMoveAtATime(move) : move();
+}
+
+async function moveIfUnchanged(row, spamFolder, imap, messageId, { unreadOnly = false }) {
+  // Moves wait for each other. Meanwhile the user, a rule or another look at the same message may
+  // have moved or judged it.
+  const current = await query(
+    `SELECT 1 FROM messages WHERE id = $1 AND folder = $2 AND uid = $3 AND is_deleted = false
+       AND spam_user_override IS NULL AND spam_verdict = 'spam' AND NOT ($4::boolean AND is_read)`,
+    [messageId, row.folder, row.uid, unreadOnly],
+  );
+  if (!current.rows.length) return false;
   imap._guardMoveUid?.(row.account_id, row.folder, row.uid);
   try {
     const newUid = await imap.moveMessage(
       { id: row.account_id, email_address: row.account_email },
-      row.uid, row.folder, spamFolder,
+      row.uid, row.folder, spamFolder, { expectRow: row },
     );
+    // Another message, or none, is at that uid by now. The next sync puts the row right.
+    if (newUid === false) return false;
     if (newUid != null) {
       const deletedRows = await query(
         'DELETE FROM messages WHERE account_id = $1 AND uid = $2 AND folder = $3 AND id != $4 RETURNING account_id, folder, thread_key',

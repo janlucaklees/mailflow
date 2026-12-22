@@ -1,24 +1,43 @@
 import { query } from './db.js';
 import { extractImapError } from './imapError.js';
+import { providerProfile } from './providers.js';
 
 export const STATUS_INTERVAL_MS = 60000;
+// How often this account's counts are checked: a provider that minds frequent checks sets its own.
+export function statusIntervalMs(account) {
+  return providerProfile(account).statusIntervalMs ?? STATUS_INTERVAL_MS;
+}
+// What the "Folder count check" setting offers, in seconds; 0 leaves it to the provider. It ends
+// at four minutes because a pooled session that only ran these checks is closed after five quiet
+// ones, and every check would then log in again (statusIntervalMs in providers.js).
+export const STATUS_INTERVAL_CHOICES_S = [0, 60, 120, 240];
+// A stored choice as one the setting offers. It used to go up to fifteen minutes; someone who
+// picked such a value wanted few checks, so it counts as the longest one left.
+export function statusIntervalChoice(stored) {
+  const seconds = parseInt(stored);
+  if (seconds > 240) return 240;
+  return STATUS_INTERVAL_CHOICES_S.includes(seconds) ? seconds : 0;
+}
 // INBOX plus (BATCH - 1) rotating folders per cycle. The monitor query's LIMIT is bound from
 // this same constant so the poll width and the freshness maths can never drift apart.
 export const STATUS_FOLDER_BATCH = 6;
 // Freshness allowance for a folder polled EVERY cycle, i.e. INBOX and the account totals
 // derived from it. Three cycles of slack.
 export const STATUS_STALE_MS = 180000;
+export function statusStaleMs(intervalMs = STATUS_INTERVAL_MS) {
+  return Math.max(STATUS_STALE_MS, intervalMs * 3);
+}
 
 // A non-INBOX folder is only visited once per rotation, so a fixed allowance marks perfectly
 // healthy folders stale the moment an account grows past the batch size. Measured on a
 // 16-folder account: worst-case observation age 178-181s against a fixed 180s threshold, which
 // produced false stale markers in normal operation. Derive the allowance from the rotation the
 // monitor actually performs instead, with 50% slack for a cycle that runs long.
-export function folderStaleMs(selectableFolders) {
+export function folderStaleMs(selectableFolders, intervalMs = STATUS_INTERVAL_MS) {
   const rotating = Math.max(1, STATUS_FOLDER_BATCH - 1);   // INBOX is pinned, the rest rotate
   const others = Math.max(0, (Number(selectableFolders) || 0) - 1);
   const cycles = Math.max(1, Math.ceil(others / rotating));
-  return Math.max(STATUS_STALE_MS, cycles * STATUS_INTERVAL_MS * 1.5);
+  return Math.max(statusStaleMs(intervalMs), cycles * intervalMs * 1.5);
 }
 export const STATUS_QUERY = { messages: true, unseen: true, uidNext: true, uidValidity: true, highestModseq: true };
 
@@ -88,12 +107,14 @@ export async function checkpointFolderStatus(accountId, path, status) {
 }
 
 export class FolderStatusMonitor {
-  constructor({ withClient, enqueueSync, broadcast }) {
+  constructor({ withClient, enqueueSync, broadcast, intervalFor = statusIntervalMs }) {
+    this.intervalFor = intervalFor;
     this.withClient = withClient;
     this.enqueueSync = enqueueSync;
     this.broadcast = broadcast;
     this.running = new Map();
     this.nextCheck = new Map();
+    this.owners = new Map(); // accountId -> userId, for intervalChanged
     this.failures = new Map();
     this.forceAgain = new Set();
     this.heldForce = new Map();
@@ -120,7 +141,7 @@ export class FolderStatusMonitor {
     // One asked for inside it is held until the interval is over rather than dropped: dropped,
     // the change it was for went unobserved until the next periodic cycle, up to a minute, and
     // the badge showed the count from before it (#701). A failing account keeps its backoff.
-    const earliest = (this.nextCheck.get(account.id) || 0) - STATUS_INTERVAL_MS + 5000;
+    const earliest = (this.nextCheck.get(account.id) || 0) - this.intervalFor(account) + 5000;
     if (force && Date.now() < earliest) {
       if (!this.failures.get(account.id) && !this.heldForce.has(account.id)) {
         this.heldForce.set(account.id, setTimeout(() => {
@@ -137,8 +158,17 @@ export class FolderStatusMonitor {
     this.running.set(account.id, task);
     return task;
   }
+  // A user's changed interval applies from the next scheduler pass rather than after the old
+  // wait. A failing account keeps its backoff, and other users' accounts keep their schedule.
+  intervalChanged(userId) {
+    for (const accountId of [...this.nextCheck.keys()]) {
+      if (this.owners.get(accountId) === userId && !this.failures.get(accountId)) this.nextCheck.delete(accountId);
+    }
+  }
   async _refresh(account) {
-    this.nextCheck.set(account.id, Date.now() + STATUS_INTERVAL_MS);
+    const intervalMs = this.intervalFor(account);
+    this.nextCheck.set(account.id, Date.now() + intervalMs);
+    this.owners.set(account.id, account.user_id);
     let any = false, failed = false;
     const pending = this.changedFolders.get(account.id);
     const first = pending ? [...pending].slice(0, STATUS_FOLDER_BATCH) : [];
@@ -194,7 +224,7 @@ export class FolderStatusMonitor {
       this.noteChangedFolders(account.id, first);
       const failures = (this.failures.get(account.id) || 0) + 1;
       this.failures.set(account.id, failures);
-      this.nextCheck.set(account.id, Date.now() + Math.min(600000, STATUS_INTERVAL_MS * 2 ** Math.min(failures - 1, 4)));
+      this.nextCheck.set(account.id, Date.now() + Math.max(intervalMs, Math.min(600000, STATUS_INTERVAL_MS * 2 ** Math.min(failures - 1, 4))));
       console.warn(`Folder status cycle failed for account ${account.id}: ${extractImapError(err)}`);
     } finally {
       if (any || failed) this.broadcast({ type: 'folder_counts', accountId: account.id }, account.user_id);
@@ -202,10 +232,10 @@ export class FolderStatusMonitor {
   }
 }
 
-export function publicFolderCounts(row, now = Date.now(), { selectableFolders = 0 } = {}) {
+export function publicFolderCounts(row, now = Date.now(), { selectableFolders = 0, intervalMs = STATUS_INTERVAL_MS } = {}) {
   const known = row.server_counts_at != null && row.server_total_count != null && row.server_unread_count != null;
   // INBOX is polled every cycle; everything else waits its turn in the rotation.
-  const staleMs = row.path === 'INBOX' ? STATUS_STALE_MS : folderStaleMs(selectableFolders);
+  const staleMs = row.path === 'INBOX' ? statusStaleMs(intervalMs) : folderStaleMs(selectableFolders, intervalMs);
   return { ...row, cached_total_count: row.total_count, cached_unread_count: row.unread_count,
     total_count: known ? Number(row.server_total_count) : null,
     unread_count: known ? Number(row.server_unread_count) : null,

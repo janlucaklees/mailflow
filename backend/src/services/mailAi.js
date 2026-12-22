@@ -23,12 +23,16 @@ const TIMEOUT_MS = 290_000;
 const BODY_LIMIT_BYTES = 256 * 1024;
 export const MASKED_KEY = '••••••••';
 
-/** `retryable`: the server is the problem, not this message, so nothing else will work either. */
+/**
+ * `retryable`: the server is the problem, not this message, so nothing else will work either.
+ * `timedOut`: it may be either one.
+ */
 export class MailAiError extends Error {
-  constructor(message, { retryable = false, status = 502 } = {}) {
+  constructor(message, { retryable = false, timedOut = false, status = 502 } = {}) {
     super(message);
     this.name = 'MailAiError';
     this.retryable = retryable;
+    this.timedOut = timedOut;
     this.status = status;
   }
 }
@@ -125,9 +129,9 @@ async function post(config, body, fetchFn, timeoutMs) {
       method: 'POST', headers, body: JSON.stringify(body), redirect: 'error', signal: request.signal,
     });
     const text = await readLimited(response, BODY_LIMIT_BYTES);
-    return { status: response.status, ok: response.ok, text: key ? text.split(key).join('[redacted]') : text };
+    return { status: response.status, ok: response.ok, text };
   } catch (err) {
-    if (request.timedOut()) throw new MailAiError('The AI server did not answer in time');
+    if (request.timedOut()) throw new MailAiError('The AI server did not answer in time', { timedOut: true });
     throw new MailAiError(`The AI server cannot be reached: ${sanitizeText(err?.cause?.message || err?.message)}`, { retryable: true });
   } finally {
     request.cleanup();
@@ -165,7 +169,10 @@ export async function completeJson({ name, schema, messages, maxTokens = 400 }, 
   }
   if (!result.ok) {
     const error = parseJson(result.text)?.error;
-    const detail = sanitizeText(typeof error === 'string' ? error : error?.message || result.text, 300);
+    const message = String(typeof error === 'string' ? error : error?.message || result.text);
+    const key = keyOf(config);
+    // Redacted after decoding, because JSON can spell the key with escapes.
+    const detail = sanitizeText(key ? message.split(key).join('[redacted]') : message, 300);
     throw new MailAiError(`The AI server answered ${result.status}${detail ? `: ${detail}` : ''}`,
       { retryable: ![400, 413, 422].includes(result.status) });
   }

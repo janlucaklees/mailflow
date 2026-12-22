@@ -26,6 +26,10 @@
 // freshStatusLogin:     run the folder-status pass on its own fresh login each cycle instead of
 //                       over the shared body pool (#787). Only for a provider whose pooled
 //                       sessions can share a frozen mailbox view.
+// statusIntervalMs:     how often folder counts are checked. Omitted → once a minute. Over a pooled
+//                       session it must stay under five minutes: imapflow closes a session that is
+//                       quiet that long with no mailbox selected, and each check would log in again.
+// stalenessProbeEvery:  run the missed-mail probe on every Nth three-minute cycle. Omitted → each.
 export const PROVIDERS = {
   google: {
     // Gmail folders are label memberships; matching Message-IDs are not proof of a move.
@@ -192,6 +196,8 @@ export const PROVIDERS = {
     // a fresh login for the folder status cycle every minute, came to a login every 7.5
     // seconds. So the periodic work shares the pooled session, as it does on Yahoo, Gmail and
     // Zoho. The pool keeps its default size: the limit here is on logins, not on sessions.
+    // Checked less often too: a check holds the pooled session, and a message opened meanwhile
+    // has to log in for a second one. New INBOX mail is pushed (IDLE) and does not wait for this.
     batchSize: 100, batchDelay: 1500, errorDelay: 15000, batchesPerConn: 15,
     connectStaggerMs: 500,
     fetchBody: false,
@@ -201,6 +207,8 @@ export const PROVIDERS = {
     skipFolderPatterns: [],
     skipFolderNames: [],
     secondaryOverPool: true,
+    statusIntervalMs: 4 * 60 * 1000,
+    stalenessProbeEvery: 3,
   },
   generic: {
     batchSize: 100, batchDelay: 1500, errorDelay: 15000, batchesPerConn: 15,
