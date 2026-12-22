@@ -115,6 +115,12 @@ describe('askDecisions', () => {
     await expect(ask(fetchFn)).rejects.toMatchObject({ name: 'MailAiError', retryable });
   });
 
+  it('repairs an emoji that was cut in half, which servers reject', async () => {
+    const fetchFn = vi.fn(async () => answer({ spam: 0.8, ok: 0.2 }));
+    await askDecisions({ state: 'Gewinn 🎉'.slice(0, -1), questions: { q: QUESTION } }, { fetchFn });
+    expect(JSON.parse(fetchFn.mock.calls[0][1].body).state).toBe('Gewinn \uFFFD');
+  });
+
   it('sends a message the server rejects only once', async () => {
     const fetchFn = vi.fn(async () => refusal('too long', 400));
     await expect(ask(fetchFn)).rejects.toThrow('The AI server answered 400: too long');

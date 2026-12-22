@@ -45,9 +45,15 @@ describe('describeEmail', () => {
     expect(email).toContain('Subject: B Attachments: none\n');
   });
 
-  it('caps the text', () => {
-    const [, text] = describeEmail({ ...row, body_html: 'wort '.repeat(5000) }).split('\n\n');
-    expect(text.length).toBeLessThanOrEqual(3000);
+  it('stays short enough for the server, whatever the sender puts where', () => {
+    const long = 'x'.repeat(5000);
+    const email = describeEmail({
+      from_name: long, from_email: long, reply_to: [{ email: `r${long}` }], subject: long,
+      attachments: Array.from({ length: 50 }, () => ({ filename: long })),
+      body_html: `${'<a href="https://evil.example/">paypal.de</a> '.repeat(300)}${long}`,
+    });
+    expect(email.length).toBeLessThan(2900);
+    expect(email).toContain('Attachments: xxx');
   });
 });
 

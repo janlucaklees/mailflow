@@ -13,7 +13,9 @@ import { attachmentsWithContained } from './attachmentExtensions.js';
 export const SPAM_FROM = 0.9;
 export const UNSURE_FROM = 0.5;
 export const HAM_UP_TO = 0.1;
-const MAX_TEXT_CHARS = 3000;
+// The server refuses more than 4,096 tokens, and a refused message goes unchecked. With this length
+// and the ones below, a message made of nothing but emoji still fits.
+const MAX_TEXT_CHARS = 1800;
 
 const QUESTION = {
   instructions: 'Is this email legitimate or is it phishing, a scam or junk?',
@@ -31,17 +33,16 @@ export function describeEmail(row, { headers = {}, trustedAuthservId = null } = 
   const from = String(row.from_email || '');
   const replyTo = Array.isArray(row.reply_to) ? row.reply_to[0]?.email : null;
   const auth = trustedAuthservId ? parseAuthResults(headers, { trustedAuthservIds: trustedAuthservId }) : null;
-  const attachments = attachmentsWithContained(row.attachments).slice(0, 10)
-    .map(a => oneLine(a?.filename || a?.name || a?.type || 'unnamed', 120));
+  const attachments = attachmentsWithContained(row.attachments).map(a => a?.filename || a?.name || a?.type || 'unnamed');
   const mail = readableMail(row, { maxChars: MAX_TEXT_CHARS });
   const facts = [
-    `From: ${oneLine(row.from_name, 200)} <${oneLine(from, 320)}>`,
-    replyTo && replyTo.toLowerCase() !== from.toLowerCase() && `Replies go to: ${oneLine(replyTo, 320)}`,
-    `Subject: ${oneLine(row.subject, 300)}`,
+    `From: ${oneLine(row.from_name, 80)} <${oneLine(from, 120)}>`,
+    replyTo && replyTo.toLowerCase() !== from.toLowerCase() && `Replies go to: ${oneLine(replyTo, 120)}`,
+    `Subject: ${oneLine(row.subject, 200)}`,
     `Mass mailing with unsubscribe link: ${headers['list-unsubscribe'] || row.list_unsubscribe ? 'yes' : 'no'}`,
     auth && `Sender checks: ${['spf', 'dkim', 'dmarc'].map(name => `${name} ${auth[name] || 'none'}`).join(', ')}`,
-    attachments.length && `Attachments: ${attachments.join(', ')}`,
-    mail.linkMismatches.length && `Misleading links: ${mail.linkMismatches.map(l => `${l.shown} leads to ${l.target}`).join('; ')}`,
+    attachments.length && `Attachments: ${oneLine(attachments.join(', '), 200)}`,
+    mail.linkMismatches.length && `Misleading links: ${oneLine(mail.linkMismatches.map(l => `${l.shown} leads to ${l.target}`).join('; '), 200)}`,
     mail.hiddenText && `Hidden text: ${mail.hiddenText.words} words the reader does not see`,
     mail.otherTextPart && 'The plain text version says something else',
   ];

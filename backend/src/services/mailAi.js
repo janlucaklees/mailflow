@@ -151,7 +151,8 @@ export async function askDecisions({ state, questions }, { fetchFn = (...a) => f
   if (!config) throw new MailAiError('No AI server is configured', { retryable: true, status: 409 });
   const body = {
     model: config.model,
-    state,
+    // Cutting a text to length can split an emoji, and llama.cpp refuses the whole request then.
+    state: state.toWellFormed(),
     questions: Object.fromEntries(Object.entries(questions).map(([id, q]) => [id, { type: 'choice', ...q }])),
   };
   const result = await post(config, body, fetchFn, timeoutMs);
