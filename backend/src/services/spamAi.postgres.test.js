@@ -78,12 +78,12 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
   });
 
   const arrive = async (over = {}, headers = {}) => {
-    const row = { from_name: 'Muster GmbH', from_email: 'x@foo.example', subject: 'Ihr Vertrag', attachments: '[]', folder: 'INBOX', ...over };
+    const row = { from_name: 'Muster GmbH', from_email: 'x@foo.example', subject: 'Ihr Vertrag', attachments: '[]', folder: 'INBOX', is_read: false, ...over };
     uid += 1;
     const [{ id }] = await db(
-      `INSERT INTO messages (account_id, uid, folder, message_id, subject, from_name, from_email, attachments, date)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW()) RETURNING id`,
-      [account.id, uid, row.folder, `<${uid}@x>`, row.subject, row.from_name, row.from_email, row.attachments]);
+      `INSERT INTO messages (account_id, uid, folder, message_id, subject, from_name, from_email, attachments, is_read, date)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW()) RETURNING id`,
+      [account.id, uid, row.folder, `<${uid}@x>`, row.subject, row.from_name, row.from_email, row.attachments, row.is_read]);
     const result = await classifyAndTagMessage(id, { headers, imap: facade });
     await queueSpamAiCheck(id, result);
     return id;
@@ -140,13 +140,17 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
   it('does not move a message once the check is switched off for its account', async () => {
     const id = await arrive();
     const query = h.pool.query.bind(h.pool);
+    let switchedOff = false;
     const spy = vi.spyOn(h.pool, 'query').mockImplementation(async (sql, params) => {
       const result = await query(sql, params);
-      if (/^\s*UPDATE messages SET\s+spam_verdict = CASE/.test(sql)) await query('UPDATE email_accounts SET spam_ai_enabled = false');
+      if (/^\s*UPDATE messages SET\s+spam_verdict = COALESCE/.test(sql)) {
+        switchedOff = true;
+        await query('UPDATE email_accounts SET spam_ai_enabled = false');
+      }
       return result;
     });
-    await askModel();
-    spy.mockRestore();
+    try { await askModel(); } finally { spy.mockRestore(); }
+    expect(switchedOff).toBe(true);
     expect(asked).toHaveLength(1);
     expect(await read(id)).toMatchObject({ folder: 'INBOX', spam_verdict: 'spam' });
   });
@@ -180,11 +184,11 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
     expect(facade.moveMessage).not.toHaveBeenCalled();
   });
 
-  it('never lowers a verdict, and keeps what the model said', async () => {
+  it('keeps what the model said about a message that is not spam', async () => {
     aiAnswer = { ...aiAnswer, spam: false };
     const id = await arrive();
     await askModel();
-    expect(await read(id)).toMatchObject({ folder: 'INBOX', spam_verdict: 'ham', spam_details: { method: 'rules', ai: { spam: false } } });
+    expect(await read(id)).toMatchObject({ folder: 'INBOX', spam_verdict: 'ham', spam_details: { ai: { spam: false } } });
   });
 
   it('leaves a message alone that the user judged while it waited', async () => {
@@ -261,10 +265,42 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
     expect(await read(id)).toMatchObject({ folder: 'INBOX', spam_verdict: 'ham' });
   });
 
-  it('marks, but does not move, when only the text makes the claim', async () => {
-    aiAnswer = { ...aiAnswer, claimed_sender: 'Sparkasse' };
-    const id = await arrive({ from_name: 'Notifications' });
+  it('leaves a message the model is not sure about in the inbox, with a warning', async () => {
+    aiAnswer = { ...aiAnswer, confidence: 0.7 };
+    const id = await arrive();
     await askModel();
+    const unsure = { folder: 'INBOX', spam_verdict: 'unsure', spam_details: { ai: { spam: true } } };
+    expect(await read(id)).toMatchObject(unsure);
+    await storeBody(id, 'Hallo');
+    expect(await read(id)).toMatchObject(unsure);
+    expect(facade.moveMessage).not.toHaveBeenCalled();
+  });
+
+  it.each([[0.95, 'ham'], [0.6, 'unsure']])('takes back a warning of the rules when the model is sure: %s', async (confidence, expected) => {
+    aiAnswer = { ...aiAnswer, spam: false, confidence };
+    const id = await arrive({ subject: 'KAMAGRA' });
+    expect((await read(id)).spam_verdict).toBe('unsure');
+    await askModel();
+    await storeBody(id, 'Hallo');
+    expect((await read(id)).spam_verdict).toBe(expected);
+  });
+
+  it('moves what the rules alone call spam only when the user wants spam moved', async () => {
+    const spam = { subject: 'KAMAGRA', attachments: JSON.stringify([{ filename: 'x.exe' }]) };
+    expect(await read(await arrive(spam))).toMatchObject({ folder: 'Junk', spam_verdict: 'spam' });
+    expect((await read(await arrive({ ...spam, folder: 'Archive' }))).folder).toBe('Archive');
+    await db(`UPDATE users SET preferences = '{"spamAiMode":"tag"}'`);
+    expect(await read(await arrive(spam))).toMatchObject({ folder: 'INBOX', spam_verdict: 'spam' });
+  });
+
+  it('does not move a message that arrives already read, however certain the rule', async () => {
+    expect(await read(await arrive({ ...HTML_INVOICE, is_read: true }))).toMatchObject({ folder: 'INBOX', spam_verdict: 'spam' });
+  });
+
+  it('does not move a message the second look finds opened', async () => {
+    const id = await arrive({ subject: 'KAMAGRA' });
+    await db(`UPDATE messages SET is_read = true, attachments = '[{"filename":"x.exe"}]' WHERE id = $1`, [id]);
+    await storeBody(id, 'Hallo');
     expect(await read(id)).toMatchObject({ folder: 'INBOX', spam_verdict: 'spam' });
   });
 

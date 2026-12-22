@@ -2254,6 +2254,8 @@
     "records": "record",
     "howItWorks": "Come funziona: le tue scelte manuali Spam / Non spam addestrano il modello. I messaggi classificati automaticamente non lo ri-addestrano mai. Le regole sono sempre attive; il modello ML entra in gioco dopo 50+ record.",
     "badgeLabel": "INDICE SPAM",
+    "unsureLabel": "Possibile spam",
+    "unsureTitle": "Potrebbe essere spam — clicca per dettagli",
     "badgeTitle": "Classificato automaticamente come spam — clicca per dettagli",
     "explainTitle": "Perché è stato marcato come spam?",
     "explainVerdict": "Verdetto",
@@ -2283,7 +2285,7 @@
       "mode": {
         "off": "Disattivato",
         "tag": "Segnala i messaggi sospetti e lasciali nella posta in arrivo",
-        "move": "Segnalali e sposta i casi chiari nella cartella spam"
+        "move": "Sposta lo spam nella cartella spam e segnala i casi incerti nella posta in arrivo"
       },
       "noAccount": "Il controllo non è ancora attivo per nessun account. Attivalo nelle impostazioni dell'account.",
       "noServer": "Nessun server IA è ancora configurato, quindi non viene controllato nulla.",
