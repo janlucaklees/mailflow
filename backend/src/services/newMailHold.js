@@ -15,7 +15,10 @@ import { wantsAutoCategory } from './autoCategorize.js';
 export const HOLD_MS = 60_000;
 const POLL_MS = 500;
 
-/** What new inbox mail of this account waits for. Never throws: then nothing is held. */
+/**
+ * What new inbox mail of this account waits for. The sync inserts it with held_until set.
+ * Never throws: then nothing is held.
+ */
 export async function newMailChecks(account) {
   try {
     const sort = await wantsAutoCategory(account.id) && Boolean(await getMailAiConfig())
@@ -24,20 +27,6 @@ export async function newMailChecks(account) {
   } catch (err) {
     console.warn('New mail is shown before its checks:', err.message);
     return { hold: false, sort: false };
-  }
-}
-
-/** Hide a message that was just inserted. False when it could not be, and is shown at once. */
-export async function holdMessage(messageId) {
-  try {
-    await query(
-      `UPDATE messages SET held_until = NOW() + $2::int * interval '1 millisecond' WHERE id = $1`,
-      [messageId, HOLD_MS],
-    );
-    return true;
-  } catch (err) {
-    console.warn(`New mail is shown before its checks (msg ${messageId}):`, err.message);
-    return false;
   }
 }
 

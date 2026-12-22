@@ -9,7 +9,7 @@ const boundary = vi.hoisted(() => ({ pool: null }));
 vi.mock('./db.js', () => ({ query: (text, params) => boundary.pool.query(text, params) }));
 
 const { drainMailAiQueue, resumeMailAiQueue, startMailAiQueue, stopMailAiQueue } = await import('./mailAiQueue.js');
-const { holdMessage, newMailChecks, settleHeldMail } = await import('./newMailHold.js');
+const { newMailChecks, settleHeldMail } = await import('./newMailHold.js');
 const { NOT_HELD_SQL } = await import('./messageService.js');
 
 const migration = name => readFileSync(new URL(`../../migrations/${name}`, import.meta.url), 'utf8');
@@ -29,6 +29,7 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('AI categorization in P
     db('UPDATE email_accounts SET ai_categorization_enabled = (id = ANY($1::uuid[]))', [ids]),
     db('UPDATE users SET ai_enabled = $1', [aiEnabled]),
   ]);
+  const holdMessage = (id) => db(`UPDATE messages SET held_until = NOW() + interval '1 minute' WHERE id = $1`, [id]);
   const listed = async (id) => (await db(`SELECT 1 FROM messages m WHERE id = $1 AND ${NOT_HELD_SQL}`, [id])).rows.length === 1;
   const insert = async (accountId = account) => {
     const id = randomUUID();

@@ -17,7 +17,7 @@ const { runMigrations } = await import('./migrations.js');
 const { classifyAndTagMessage } = await import('./spamPipeline.js');
 const { queueSpamAiCheck } = await import('./spamAiTask.js');
 const { invalidateMailAiConfig } = await import('./mailAi.js');
-const { holdMessage, settleHeldMail } = await import('./newMailHold.js');
+const { settleHeldMail } = await import('./newMailHold.js');
 const { NOT_HELD_SQL } = await import('./messageService.js');
 const { drainMailAiQueue, resumeMailAiQueue, startMailAiQueue, stopMailAiQueue } = await import('./mailAiQueue.js');
 
@@ -299,7 +299,6 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
 
   it('never lists a message it moves, even when the time runs out during the move', async () => {
     const id = await arrive();
-    await holdMessage(id);
     let arrivedInJunk;
     facade.moveMessage.mockImplementationOnce(async (_a, u) => {
       expect(await settleHeldMail([id], { holdMs: 0 })).toEqual(new Set());

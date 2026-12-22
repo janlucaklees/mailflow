@@ -24,7 +24,7 @@ import { adjustFolderCounts, resolveSpamFolder } from '../utils/mailUtils.js';
 import { getAccountAddresses } from './mailAccess.js';
 import { resolveForConnection, createPinnedLookup } from './hostValidation.js';
 import { getConnectionPolicy } from './connectionPolicy.js';
-import { holdMessage, newMailChecks, settleHeldMail } from './newMailHold.js';
+import { HOLD_MS, newMailChecks, settleHeldMail } from './newMailHold.js';
 import { applyInboxRules, applyBlockList, newMailAlerts } from './inboxRules.js';
 import { carryUpdate, hasCarries, rememberDroppedRows, takeCarry } from './movedRowCarry.js';
 import { classifyAndTagMessage } from './spamPipeline.js';
@@ -5401,6 +5401,15 @@ export class ImapManager {
               } catch { /* non-fatal — leave category NULL */ }
             }
 
+            // Written with the row itself, or the mail could be listed before it is held. Not for mail
+            // that was there before MailFlow (see notifyFromUid): adding an account would send its
+            // history to the AI server.
+            let holdMs = null;
+            if (folder === 'INBOX' && !(notifyFromUid && Number(parsed.uid) < notifyFromUid)) {
+              checks ??= await newMailChecks(account);
+              if (checks.hold) holdMs = HOLD_MS;
+            }
+
             const result = await query(`
               INSERT INTO messages (
                 account_id, uid, folder, message_id, subject,
@@ -5411,8 +5420,8 @@ export class ImapManager {
                 thread_references, thread_id, is_bulk, category,
                 list_unsubscribe, list_unsubscribe_post, delivery_addresses,
                 sender_name, sender_email,
-                forwarded_from_name, forwarded_from_email, forwarded_via, provider_msgid
-              ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33)
+                forwarded_from_name, forwarded_from_email, forwarded_via, provider_msgid, held_until
+              ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,NOW() + $34::int * interval '1 millisecond')
               ON CONFLICT (account_id, uid, folder) DO UPDATE
               SET provider_msgid = COALESCE(EXCLUDED.provider_msgid, messages.provider_msgid),
                   subject = CASE
@@ -5493,6 +5502,7 @@ export class ImapManager {
               sanitizeStr(parsed.senderName), sanitizeStr(parsed.senderEmail),
               sanitizeStr(parsed.forwardedFromName), sanitizeStr(parsed.forwardedFromEmail), sanitizeStr(parsed.forwardedVia),
               providerProfile(account).labelStore ? parsed.providerMsgid || null : null,
+              holdMs,
             ]);
             // A message a move dropped the row of, filed again here: it gets back what MailFlow
             // knew about it and is not new mail, as a move with a known uid is not
@@ -5503,18 +5513,12 @@ export class ImapManager {
               insertedCount++;
               const update = carryUpdate(result.rows[0].id, carried);
               if (update) await query(update.text, update.params);
+              if (holdMs) await query('UPDATE messages SET held_until = NULL WHERE id = $1', [result.rows[0].id]);
               // A row moved before its spam check finished still gets one.
               if (carried.spam_analyzed_at == null) this.maybeClassifyNewMessage(account, result.rows[0].id, parsed);
             } else if (result.rows[0]?.is_new) {
               insertedCount++;
-              // Not for mail that was there before MailFlow (see notifyFromUid): adding an account
-              // would send its history to the AI server.
-              let held = false;
-              if (folder === 'INBOX' && !(notifyFromUid && Number(parsed.uid) < notifyFromUid)) {
-                checks ??= await newMailChecks(account);
-                held = checks.hold && await holdMessage(result.rows[0].id);
-                if (held) heldIds.push(result.rows[0].id);
-              }
+              if (holdMs) heldIds.push(result.rows[0].id);
               // Inbox-ingest candidate: any newly-inserted INBOX row, read OR unread (read state
               // is not a gate here — the plugin decides). The unread-only push below still drives
               // notifications. Gated on wantsInboxIngest so a mailbox with no ingest plugin builds
@@ -5526,7 +5530,7 @@ export class ImapManager {
                 newMessages.push({ ...parsed, id: result.rows[0].id, accountId: account.id, folder });
               }
               const classified = this.maybeClassifyNewMessage(account, result.rows[0].id, parsed);
-              if (held) checksBefore.push(classified);
+              if (holdMs) checksBefore.push(classified);
             }
             // Propagate resolved thread_id to any earlier messages that used this
             // message as a provisional thread root (out-of-order delivery / sync).
@@ -5814,7 +5818,8 @@ export class ImapManager {
           // for them or for mark_read-silenced messages would be misleading.
           // Fire-and-forget: push errors are non-fatal.
           // `gone`: held mail no longer in the inbox. What a "Notify me" rule filed elsewhere is in
-          // there too and still alerts; what the checks took out of `arrived` does not.
+          // there too and still alerts; what the checks took out of `arrived` does not. Returns whether
+          // clients were told of mail to list.
           const arrived = newMessages;
           const arrivedIds = new Set(arrived.map(m => m.id));
           announce = (gone) => {
@@ -5829,6 +5834,7 @@ export class ImapManager {
             if (folder === 'INBOX' && alertCount > 0) {
               notifyNewMail({ userId: account.user_id, accountName: account.name, alertMessages: alerting, alertCount });
             }
+            return send && messages.length > 0;
           };
           if (!heldIds.length) announce(new Set());
           // Pre-warm the body cache for newly arrived messages so clicking one
@@ -5866,9 +5872,9 @@ export class ImapManager {
         // fails before this point the mail appears when its time is up, with its header category.
         if (heldIds.length) {
           settleHeldMail(heldIds, { sort: checks.sort, before: checksBefore }).then((inInbox) => {
-            announce?.(new Set(heldIds.filter(id => !inInbox.has(id))));
+            const told = announce?.(new Set(heldIds.filter(id => !inInbox.has(id))));
             // Mail already read on another device is not announced, but has to be listed too.
-            if (!broadcastedNewMessages) this.broadcast({ type: 'sync_complete', accountId: account.id }, account.user_id);
+            if (!told && inInbox.size) this.broadcast({ type: 'sync_complete', accountId: account.id }, account.user_id);
           }).catch(err => console.warn(`New mail of ${logAccount(account)} was not announced:`, err.message));
         }
 
