@@ -52,6 +52,7 @@ describe('POST /api/rules/sender-category (#490)', () => {
     const [updateSql, updateParams] = sqlCall(/UPDATE messages m SET category/);
     expect(updateSql).toMatch(/lower\(trim\(m\.from_email\)\) = \$3/);
     expect(updateSql).toMatch(/lower\(m\.folder\) = 'inbox'/);
+    expect(updateSql).toContain("category_source = 'user'");
     expect(updateParams).toEqual(['automated', 'user-1', 'orders@shop.example']);
   });
 

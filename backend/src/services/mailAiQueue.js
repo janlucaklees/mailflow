@@ -53,6 +53,24 @@ export async function enqueueMailAiJob(task, messageId, { delayMs = BODY_GRACE_M
   return rowCount > 0;
 }
 
+/** Make the first attempts for these messages due now: somebody is waiting for them. */
+export async function hurryMailAiJobs(messageIds) {
+  await query('UPDATE mail_ai_jobs SET next_at = NOW() WHERE message_id = ANY($1::uuid[]) AND attempts = 0', [messageIds]);
+  schedule(0);
+}
+
+/** Whether a first attempt for one of these messages is still to come. Not while the queue is paused. */
+export async function hasOpenMailAiJobs(messageIds) {
+  if (Date.now() < pausedUntil) return false;
+  const { rows } = await query(
+    'SELECT 1 FROM mail_ai_jobs WHERE message_id = ANY($1::uuid[]) AND attempts = 0 LIMIT 1', [messageIds]);
+  return rows.length > 0;
+}
+
+export async function cancelMailAiJobs(task, messageIds) {
+  await query('DELETE FROM mail_ai_jobs WHERE task = $1 AND message_id = ANY($2::uuid[])', [task, messageIds]);
+}
+
 export async function getMailAiQueueStatus() {
   const { rows } = await query('SELECT count(*)::int AS n FROM mail_ai_jobs');
   return { waiting: rows[0].n, paused: Date.now() < pausedUntil, lastError };

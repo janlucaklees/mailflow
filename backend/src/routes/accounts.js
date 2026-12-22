@@ -79,13 +79,13 @@ export const SAFE_FIELDS = [
   'auth_user', 'smtp_auth_user', 'oauth_provider', 'oauth_public_client', 'enabled',
   'include_in_unified_inbox',
   'last_sync', 'sync_error', 'sync_error_code', 'sort_order', 'folder_mappings',
-  'signature', 'signature_enabled', 'created_at', 'categorization_enabled', 'antispam_enabled',
+  'signature', 'signature_enabled', 'created_at', 'categorization_enabled', 'ai_categorization_enabled', 'antispam_enabled',
   'trusted_authserv_id', 'auto_cc_addresses', 'auto_bcc_addresses', 'notifications_enabled',
   'archive_granularity',
 ];
 // Columns PUT /:id may write. The settings form sends back what GET returned, so every
 // non-secret one must be in SAFE_FIELDS or saving an unrelated edit would write it as empty.
-export const ACCOUNT_UPDATE_FIELDS = ['name', 'sender_name', 'color', 'icon', 'enabled', 'include_in_unified_inbox', 'auth_user', 'auth_pass', 'sort_order', 'imap_host', 'imap_port', 'imap_tls', 'imap_skip_tls_verify', 'smtp_host', 'smtp_port', 'smtp_tls', 'smtp_auth_user', 'smtp_auth_pass', 'folder_mappings', 'signature', 'signature_enabled', 'categorization_enabled', 'antispam_enabled', 'trusted_authserv_id', 'auto_cc_addresses', 'auto_bcc_addresses', 'notifications_enabled', 'archive_granularity'];
+export const ACCOUNT_UPDATE_FIELDS = ['name', 'sender_name', 'color', 'icon', 'enabled', 'include_in_unified_inbox', 'auth_user', 'auth_pass', 'sort_order', 'imap_host', 'imap_port', 'imap_tls', 'imap_skip_tls_verify', 'smtp_host', 'smtp_port', 'smtp_tls', 'smtp_auth_user', 'smtp_auth_pass', 'folder_mappings', 'signature', 'signature_enabled', 'categorization_enabled', 'ai_categorization_enabled', 'antispam_enabled', 'trusted_authserv_id', 'auto_cc_addresses', 'auto_bcc_addresses', 'notifications_enabled', 'archive_granularity'];
 // What an API token sees of an account (#617): enough to name it, pick a From and draft as the
 // composer does (signature on or off, the automatic Cc and Bcc), and nothing of its settings:
 // no hosts, ports, TLS or login names, signatures, folder mappings or plugin configuration.
@@ -273,6 +273,9 @@ router.put('/:id', async (req, res) => {
   }
   if ('signature_enabled' in updates && typeof updates.signature_enabled !== 'boolean') {
     return res.status(400).json({ error: 'signature_enabled must be a boolean' });
+  }
+  if ('ai_categorization_enabled' in updates && typeof updates.ai_categorization_enabled !== 'boolean') {
+    return res.status(400).json({ error: 'ai_categorization_enabled must be a boolean' });
   }
   if ('archive_granularity' in updates && !ARCHIVE_GRANULARITIES.includes(updates.archive_granularity)) {
     return res.status(400).json({ error: `archive_granularity must be one of ${ARCHIVE_GRANULARITIES.join(', ')}` });

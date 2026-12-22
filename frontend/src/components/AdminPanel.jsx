@@ -8,7 +8,7 @@ import TagsSettings from '../tags/TagsSettings.jsx';
 import { newAiAction, AI_ACTION_LIMITS } from '../aiActions.js';
 import { useMobile } from '../hooks/useMobile.js';
 import { api } from '../utils/api.js';
-import { spamApi } from '../utils/spamApi.js';
+import { mailAiApi, spamApi } from '../utils/spamApi.js';
 import { copyToClipboard } from '../utils/clipboard.js';
 import { isValidFromValue } from '../utils/defaultSender.js';
 import { autoRecipientFields } from '../utils/autoRecipients.js';
@@ -182,6 +182,15 @@ function AccountForm({ initial, onSave, onCancel, prefill, onMicrosoftSignIn, on
       }))
       .catch(() => {});
   }, []);
+
+  // Whether the AI server for incoming mail can sort this user's mail, for the switch below.
+  const [mailAi, setMailAi] = useState(null);
+  useEffect(() => {
+    if (isEdit) mailAiApi.getStatus().then(setMailAi).catch(() => {});
+  }, [isEdit]);
+  const aiSortingUnavailable = !mailAi || (mailAi.configured && mailAi.allowed) ? null
+    : mailAi.allowed ? t('admin.accounts.aiCategorizationNoServer') : t('admin.accounts.aiCategorizationNotAllowed');
+  const aiSortingLocked = !!aiSortingUnavailable && !form.ai_categorization_enabled;
 
   // Setup helper: which authserv-ids this account's mail actually carries. The
   // backend records them when it classifies, so the hint is only meaningful for
@@ -672,6 +681,41 @@ function AccountForm({ initial, onSave, onCancel, prefill, onMicrosoftSignIn, on
               </div>
             </div>
           </div>
+          {isEdit && (categorizationEnabled || form.categorization_enabled) && (
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginTop: 12 }}>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={!!form.ai_categorization_enabled}
+                aria-label={t('admin.accounts.aiCategorization')}
+                disabled={aiSortingLocked}
+                onClick={() => set('ai_categorization_enabled', !form.ai_categorization_enabled)}
+                style={{
+                  width: 36, height: 20, borderRadius: 10, border: 'none',
+                  cursor: aiSortingLocked ? 'not-allowed' : 'pointer', padding: 0,
+                  opacity: aiSortingLocked ? 0.5 : 1,
+                  background: form.ai_categorization_enabled ? 'var(--accent)' : TOGGLE_OFF_BACKGROUND,
+                  position: 'relative', transition: 'background 0.2s', flexShrink: 0, marginTop: 1,
+                }}
+              >
+                <span style={{
+                  position: 'absolute', top: 2,
+                  left: form.ai_categorization_enabled ? 18 : 2,
+                  width: 16, height: 16,
+                  borderRadius: '50%', background: 'white', transition: 'left 0.2s',
+                }} />
+              </button>
+              <div>
+                <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{t('admin.accounts.aiCategorization')}</div>
+                <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 2 }}>
+                  {t('admin.accounts.aiCategorizationDesc')}
+                </div>
+                {aiSortingUnavailable && (
+                  <div style={{ fontSize: 11, color: 'var(--red)', marginTop: 2 }}>{aiSortingUnavailable}</div>
+                )}
+              </div>
+            </div>
+          )}
 
           <div style={{ height: 1, background: 'var(--border-subtle)', margin: '16px 0' }} />
           <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginBottom: 10, fontWeight: 600, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
@@ -869,7 +913,7 @@ function AccountsTab() {
   };
 
   const handleEdit = async (form) => {
-    const updates = { name: form.name, sender_name: form.sender_name || null, color: form.color, icon: form.icon || null, imap_host: form.imap_host, imap_port: form.imap_port, imap_skip_tls_verify: !!form.imap_skip_tls_verify, smtp_host: form.smtp_host, smtp_port: form.smtp_port, smtp_tls: form.smtp_tls, signature: form.signature || null, categorization_enabled: !!form.categorization_enabled, antispam_enabled: !!form.antispam_enabled, trusted_authserv_id: (form.trusted_authserv_id || '').trim() || null, include_in_unified_inbox: form.include_in_unified_inbox !== false };
+    const updates = { name: form.name, sender_name: form.sender_name || null, color: form.color, icon: form.icon || null, imap_host: form.imap_host, imap_port: form.imap_port, imap_skip_tls_verify: !!form.imap_skip_tls_verify, smtp_host: form.smtp_host, smtp_port: form.smtp_port, smtp_tls: form.smtp_tls, signature: form.signature || null, categorization_enabled: !!form.categorization_enabled, ai_categorization_enabled: !!form.ai_categorization_enabled, antispam_enabled: !!form.antispam_enabled, trusted_authserv_id: (form.trusted_authserv_id || '').trim() || null, include_in_unified_inbox: form.include_in_unified_inbox !== false };
     Object.assign(updates, autoRecipientFields(form), { signature_enabled: form.signature_enabled !== false, notifications_enabled: form.notifications_enabled !== false });
     if (form.auth_pass) updates.auth_pass = form.auth_pass;
     if (OAUTH_PROVIDERS.has(editTarget.oauth_provider)) {

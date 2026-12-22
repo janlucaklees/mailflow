@@ -64,6 +64,14 @@ describe('POST /categories/ai-classify/:messageId', () => {
     expect(mocks.aiClassifyMessage).toHaveBeenCalledWith('Weekly', 'news@example.com', 'Hi');
   });
 
+  it('stores Primary as itself, not as no category, and records that the AI chose it', async () => {
+    mocks.aiClassifyMessage.mockResolvedValue('primary');
+    await classify();
+    const [sql, params] = mocks.query.mock.calls.find(([text]) => /UPDATE messages/.test(text));
+    expect(sql).toContain("category_source = 'ai'");
+    expect(params[0]).toBe('primary');
+  });
+
   it('refuses a user whose AI access is off, before reading the message or calling the provider', async () => {
     aiEnabled = false;
     const response = await classify();

@@ -26,6 +26,8 @@ const RELOCATE_EXCLUDED = new Set([
   // Snippet indexer bookkeeping, also never carried. Resetting it costs at most one more
   // snippet fetch for a moved row that has none.
   'snippet_attempted_at',
+  // Set only while new mail waits for its checks. Moved by hand, it has been seen.
+  'held_until',
 ]);
 
 const TABLE_CONSTRAINT = /^(constraint|primary|unique|check|foreign|exclude)$/i;
