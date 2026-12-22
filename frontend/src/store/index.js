@@ -166,6 +166,14 @@ function noteRemoved(state, ids) {
   for (const m of state.messages) if (ids.has(m.id)) removedListedRows.set(m.id, m);
 }
 
+// A stored folder count interval as one the setting offers: the old five and fifteen minutes count
+// as the longest one left. Mirrors statusIntervalChoice in backend folderStatus.js.
+function folderCountChoice(stored) {
+  const n = parseInt(stored);
+  if (n > 240) return 240;
+  return [60, 120, 240].includes(n) ? n : 0;
+}
+
 export const useStore = create((set, get) => ({
   // Auth
   user: null,
@@ -718,6 +726,13 @@ export const useStore = create((set, get) => ({
     localStorage.setItem('mailflow_folder_sync_interval', String(seconds));
     set({ folderSyncInterval: seconds });
     schedulePrefSave({ folderSyncInterval: String(seconds) });
+  },
+  // How often the folder counts are checked against the server, in seconds; 0 = the provider's own.
+  folderCountInterval: folderCountChoice(localStorage.getItem('mailflow_folder_count_interval')),
+  setFolderCountInterval: (seconds) => {
+    localStorage.setItem('mailflow_folder_count_interval', String(seconds));
+    set({ folderCountInterval: seconds });
+    schedulePrefSave({ folderCountInterval: String(seconds) });
   },
   notificationSound: localStorage.getItem('mailflow_notification_sound') || 'tritone',
   setNotificationSound: (sound) => {
@@ -1592,6 +1607,11 @@ export const useStore = create((set, get) => ({
           localStorage.setItem('mailflow_folder_sync_interval', String(n));
           set({ folderSyncInterval: n });
         }
+      }
+      if (prefs.folderCountInterval != null) {
+        const n = folderCountChoice(prefs.folderCountInterval);
+        localStorage.setItem('mailflow_folder_count_interval', String(n));
+        set({ folderCountInterval: n });
       }
       // blockRemoteImages: explicit false disables blocking; anything else keeps the default (true)
       if (prefs.blockRemoteImages === false) set({ blockRemoteImages: false });
