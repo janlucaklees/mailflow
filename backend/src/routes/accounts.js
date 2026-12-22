@@ -556,7 +556,8 @@ router.delete('/:id/aliases/:aliasId', async (req, res) => {
 
 router.get('/:id/folders', async (req, res) => {
   const { id } = req.params;
-  if (!(await findOwnedAccount(req.session.userId, id, { columns: 'id' }))) return res.status(404).json({ error: 'Account not found' });
+  const account = await findOwnedAccount(req.session.userId, id, { columns: 'id, user_id, imap_host, oauth_provider' });
+  if (!account) return res.status(404).json({ error: 'Account not found' });
 
   const result = await query(
     'SELECT * FROM folders WHERE account_id = $1 ORDER BY path',
@@ -564,7 +565,8 @@ router.get('/:id/folders', async (req, res) => {
   );
   // Freshness depends on how long this account's rotation takes, so every row needs the count.
   const selectableFolders = result.rows.filter(row => !row.no_select).length;
-  res.json(result.rows.map(row => publicFolderCounts(row, Date.now(), { selectableFolders })));
+  const intervalMs = imapManager.statusIntervalMsFor?.(account);
+  res.json(result.rows.map(row => publicFolderCounts(row, Date.now(), { selectableFolders, intervalMs })));
 });
 
 router.post('/:id/reindex', async (req, res) => {

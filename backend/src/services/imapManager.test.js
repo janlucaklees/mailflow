@@ -180,6 +180,50 @@ describe('live reply draft lookup', () => {
 
 // ── providerProfile — host detection ─────────────────────────────────────────
 
+describe('folder count check interval per user', () => {
+  const generic = { user_id: 'u1', imap_host: 'imap.example.com' };
+  const mxroute = { user_id: 'u1', imap_host: 'heracles.mxrouting.net' };
+  const arrange = () => {
+    const manager = Object.create(ImapManager.prototype);
+    manager.userStatusIntervalMs = new Map();
+    manager.folderStatusMonitor = { intervalChanged: vi.fn() };
+    return manager;
+  };
+
+  it('leaves it to the provider until the user chooses, and again on Auto', () => {
+    const manager = arrange();
+    const both = () => [generic, mxroute].map(a => manager.statusIntervalMsFor(a));
+    expect(both()).toEqual([60000, 240000]);
+    manager.updateStatusIntervalForUser('u1', 120000);
+    expect(both()).toEqual([120000, 120000]);
+    manager.updateStatusIntervalForUser('u1', 0);
+    expect(both()).toEqual([60000, 240000]);
+    expect(manager.folderStatusMonitor.intervalChanged.mock.calls).toEqual([['u1'], ['u1']]);
+  });
+
+  it('loads the saved choice for users it has not seen, without waiting for them to sign in', async () => {
+    const manager = arrange();
+    query.mockResolvedValueOnce({ rows: [{ id: 'old', seconds: '900' }, { id: 'odd', seconds: '5' }] });
+    await manager._loadStatusIntervals(['old', 'old', 'odd', 'unset']);
+    expect(query.mock.calls.at(-1)[1]).toEqual([['old', 'odd', 'unset']]);
+    const of = user_id => manager.statusIntervalMsFor({ ...generic, user_id });
+    expect(['old', 'odd', 'unset'].map(of)).toEqual([240000, 60000, 60000]);
+    const calls = query.mock.calls.length;
+    await manager._loadStatusIntervals(['old', 'odd', 'unset']);
+    expect(query.mock.calls.length).toBe(calls);
+  });
+
+  it('keeps a choice saved while the stored one was being read', async () => {
+    const manager = arrange();
+    query.mockImplementationOnce(async () => {
+      manager.updateStatusIntervalForUser('u1', 120000);
+      return { rows: [{ id: 'u1', seconds: '60' }] };
+    });
+    await manager._loadStatusIntervals(['u1']);
+    expect(manager.statusIntervalMsFor(generic)).toBe(120000);
+  });
+});
+
 describe('providerProfile — host detection', () => {
   it.each([
     ['imap.gmail.com'],
@@ -237,7 +281,7 @@ describe('providerProfile — host detection', () => {
     expect(profile).toBe(PROVIDERS.mxroute);
     // MXroute counts logins per hosting account, not per mailbox: the periodic work shares an
     // open session rather than logging in. Everything else as generic.
-    expect(profile).toEqual({ ...PROVIDERS.generic, secondaryOverPool: true });
+    expect(profile).toEqual({ ...PROVIDERS.generic, secondaryOverPool: true, statusIntervalMs: 240000, stalenessProbeEvery: 3 });
   });
 
   it.each([
@@ -6462,6 +6506,27 @@ describe('staleness probe discipline (#474 round 5)', () => {
     query.mockImplementation(async sql => ({ rows: sql.includes('MAX(uid)') ? [{ maxuid: 100 }] : [acct] }));
     return { mgr, cycle };
   }
+
+  it('probes MXroute on every third cycle and other providers on each', async () => {
+    const searchesAfter = async (host, cycles) => {
+      const acct = { id: `probe-${host}`, user_id: 'u1', imap_host: host, imap_tls: true, auth_user: 'y', auth_pass: 'enc' };
+      const { cycle } = arrangeCycle(acct);
+      const search = vi.fn().mockResolvedValue([]);
+      ImapFlow.mockImplementation(function () {
+        return Object.assign(new EventEmitter(), {
+          usable: true, connect: vi.fn(async () => {}), close: vi.fn(), noop: vi.fn(async () => true),
+          getMailboxLock: vi.fn().mockResolvedValue({ release: vi.fn() }), search,
+        });
+      });
+      for (let i = 0; i < cycles; i++) await cycle();
+      vi.restoreAllMocks();
+      return search.mock.calls.length;
+    };
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(await searchesAfter('heracles.mxrouting.net', 1)).toBe(1);
+    expect(await searchesAfter('eagle.mxrouting.net', 7)).toBe(3);
+    expect(await searchesAfter('imap.zoho.com', 3)).toBe(3);
+  });
 
   it('skips a secondaryOverPool cycle while blocked with no pooled session to reuse', async () => {
     // A probe here could only trigger a grow the gate will refuse. Scoped to
