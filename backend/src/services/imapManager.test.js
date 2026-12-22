@@ -198,7 +198,7 @@ describe('folder count check interval per user', () => {
     expect(both()).toEqual([120000, 120000]);
     manager.updateStatusIntervalForUser('u1', 0);
     expect(both()).toEqual([60000, 240000]);
-    expect(manager.folderStatusMonitor.intervalChanged).toHaveBeenCalledTimes(2);
+    expect(manager.folderStatusMonitor.intervalChanged.mock.calls).toEqual([['u1'], ['u1']]);
   });
 
   it('loads the saved choice for users it has not seen, without waiting for them to sign in', async () => {

@@ -4663,7 +4663,7 @@ export class ImapManager {
   // Called when a user changes how often their folder counts are checked.
   updateStatusIntervalForUser(userId, newMs) {
     this.userStatusIntervalMs.set(userId, newMs);
-    this.folderStatusMonitor.intervalChanged();
+    this.folderStatusMonitor.intervalChanged(userId);
   }
 
   // The status scheduler runs for every enabled account from startup, signed in or not, so it

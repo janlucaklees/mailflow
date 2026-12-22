@@ -114,6 +114,7 @@ export class FolderStatusMonitor {
     this.broadcast = broadcast;
     this.running = new Map();
     this.nextCheck = new Map();
+    this.owners = new Map(); // accountId -> userId, for intervalChanged
     this.failures = new Map();
     this.forceAgain = new Set();
     this.heldForce = new Map();
@@ -157,16 +158,17 @@ export class FolderStatusMonitor {
     this.running.set(account.id, task);
     return task;
   }
-  // A changed interval applies from the next scheduler pass rather than after the old wait. A
-  // failing account keeps its backoff.
-  intervalChanged() {
+  // A user's changed interval applies from the next scheduler pass rather than after the old
+  // wait. A failing account keeps its backoff, and other users' accounts keep their schedule.
+  intervalChanged(userId) {
     for (const accountId of [...this.nextCheck.keys()]) {
-      if (!this.failures.get(accountId)) this.nextCheck.delete(accountId);
+      if (this.owners.get(accountId) === userId && !this.failures.get(accountId)) this.nextCheck.delete(accountId);
     }
   }
   async _refresh(account) {
     const intervalMs = this.intervalFor(account);
     this.nextCheck.set(account.id, Date.now() + intervalMs);
+    this.owners.set(account.id, account.user_id);
     let any = false, failed = false;
     const pending = this.changedFolders.get(account.id);
     const first = pending ? [...pending].slice(0, STATUS_FOLDER_BATCH) : [];

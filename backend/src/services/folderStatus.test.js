@@ -313,7 +313,7 @@ describe('the count check setting', () => {
     expect([undefined, null, '5', 'often', '-60'].map(statusIntervalChoice)).toEqual([0, 0, 0, 0, 0]);
   });
 
-  it('applies a changed interval at once, but not to an account that is failing', async () => {
+  it('applies a changed interval at once, but not to a failing account or to another user', async () => {
     vi.useFakeTimers({ now: 1_000_000 });
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     query.mockImplementation(async sql => sql.includes('SELECT f.*') ? { rows: [{ path: 'INBOX' }] }
@@ -321,13 +321,15 @@ describe('the count check setting', () => {
     const withClient = vi.fn(async (_a, fn) => fn({ status: async () => good }));
     let ms = 240000;
     const monitor = new FolderStatusMonitor({ withClient, enqueueSync: () => true, broadcast: vi.fn(), intervalFor: () => ms });
-    await monitor.refresh({ id: 'ok' });
+    await monitor.refresh({ id: 'ok', user_id: 'u1' });
+    await monitor.refresh({ id: 'other', user_id: 'u2' });
     expect(monitor.nextCheck.get('ok')).toBe(1_240_000);
     withClient.mockRejectedValueOnce(new Error('refused'));
-    await monitor.refresh({ id: 'bad' });
+    await monitor.refresh({ id: 'bad', user_id: 'u1' });
     ms = 60000;
-    monitor.intervalChanged();
+    monitor.intervalChanged('u1');
     expect(monitor.nextCheck.has('ok')).toBe(false);
     expect(monitor.nextCheck.has('bad')).toBe(true);
+    expect(monitor.nextCheck.get('other')).toBe(1_240_000);
   });
 });
