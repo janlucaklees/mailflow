@@ -1192,6 +1192,8 @@
     "records": "záznamů",
     "howItWorks": "Jak to funguje: vaše ruční volby „Označit jako spam“ / „Není spam“ trénují model. Automaticky klasifikované zprávy ho nikdy nepřeškolují. Pravidla jsou vždy aktivní; ML model se přidá od 50 záznamů.",
     "badgeLabel": "spam",
+    "unsureLabel": "možný spam",
+    "unsureTitle": "Může jít o spam — kliknutím zobrazíte podrobnosti",
     "badgeTitle": "Automaticky klasifikováno jako spam — kliknutím zobrazíte podrobnosti",
     "explainTitle": "Proč bylo označeno jako spam?",
     "explainVerdict": "Verdikt",
@@ -1221,7 +1223,7 @@
       "mode": {
         "off": "Vypnuto",
         "tag": "Označit podezřelé a nechat v doručené poště",
-        "move": "Označit a jasné případy přesunout do složky spamu"
+        "move": "Přesouvat spam do složky spamu, nejisté případy označit v doručené poště"
       },
       "noServer": "Zatím není nastaven žádný server AI, proto se nic nekontroluje.",
       "waiting": "Na kontrolu čeká zpráv: {{n}}",

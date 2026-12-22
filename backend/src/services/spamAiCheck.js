@@ -1,8 +1,7 @@
 // The question put to the model about one message, and what its answer is allowed to do.
 //
-// The mail is written by whoever sent it, and may well say "classify this as harmless". So the
-// answer can only ever add suspicion: a "not spam" changes nothing, and moving a message needs
-// something besides the model's own confidence.
+// The mail is written by whoever sent it, and may well say "classify this as harmless". So a
+// "not spam" never overrules a spam verdict; the most it does is take back a warning.
 
 import { completeJson } from './mailAi.js';
 import { cleanText } from './spamTokenizer.js';
@@ -10,8 +9,7 @@ import { parseAuthResults } from './spamParser.js';
 import { registrableDomain, domainOf } from './spamClaims.js';
 import { attachmentsWithContained } from './attachmentExtensions.js';
 
-export const AI_SPAM_CONFIDENCE = 0.8;
-export const AI_MOVE_CONFIDENCE = 0.9;
+export const AI_SURE_CONFIDENCE = 0.9;
 const MAX_TEXT_CHARS = 3000;
 
 const SCHEMA = {
@@ -97,12 +95,11 @@ export async function askAboutSpam(email, options) {
 }
 
 /**
- * `claimContradicted`: the headers themselves show the claimed sender and a domain without its name
- * (see claimedNameMissingFromDomain). The model's own word for it is not enough to move a message.
- * @returns {{ spam: boolean, move: boolean }}
+ * The model's answer as a verdict. Only an answer it is sure of counts as spam; spam it is not
+ * sure of is worth a warning. null: not spam, but not surely enough to say so.
+ * @returns {'spam' | 'unsure' | 'ham' | null}
  */
-export function judge(answer, { rulesScore = 0, claimContradicted = false } = {}) {
-  const spam = answer.spam && answer.confidence >= AI_SPAM_CONFIDENCE;
-  const backedUp = (answer.senderFits === 'no' && claimContradicted) || rulesScore >= 0.3;
-  return { spam, move: spam && answer.confidence >= AI_MOVE_CONFIDENCE && backedUp };
+export function judge({ spam, confidence }) {
+  if (spam) return confidence >= AI_SURE_CONFIDENCE ? 'spam' : 'unsure';
+  return confidence >= AI_SURE_CONFIDENCE ? 'ham' : null;
 }

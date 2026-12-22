@@ -2,16 +2,15 @@
 //
 // Off unless the user turns it on (users.preferences.spamAiMode):
 //   'tag'  — a message the model calls spam gets the badge and stays in the inbox
-//   'move' — one it is sure about, with something else speaking against it too, is moved as well
+//   'move' — it goes to the spam folder instead, and so does what the rules call spam
+// Either way, one it is not sure about stays and carries a warning. Nothing is ever deleted.
 
 import { query } from './db.js';
 import { getMailAiConfig } from './mailAi.js';
 import { enqueueMailAiJob, registerMailAiTask } from './mailAiQueue.js';
 import { askAboutSpam, describeEmail, judge } from './spamAiCheck.js';
 import { autoMove, isInbox } from './spamPipeline.js';
-import { claimedNameMissingFromDomain } from './spamClaims.js';
 import { normalizeAuthservId } from './spamParser.js';
-import { hasMailingListHeaders } from './spamRules.js';
 import { resolveSpamFolder } from '../utils/mailUtils.js';
 
 async function loadSettings(accountId) {
@@ -49,10 +48,7 @@ export async function runSpamAiCheck(row, { imapManager }) {
     headers: details.headers || {},
     trustedAuthservId: normalizeAuthservId(settings.trusted_authserv_id),
   }));
-  // Judged from the headers alone, so text in the message cannot talk the model into a move.
-  const claimContradicted = !hasMailingListHeaders(details.headers || {})
-    && claimedNameMissingFromDomain(answer.claimedSender, { fromName: row.from_name, from: row.from_email });
-  const verdict = judge(answer, { rulesScore: details.blendedScore || 0, claimContradicted });
+  const verdict = judge(answer);
 
   // Minutes can pass while the model thinks. The user may have switched the check off, or from
   // moving to marking, and only a row still where it was, and still undecided, is written and moved.
@@ -60,21 +56,21 @@ export async function runSpamAiCheck(row, { imapManager }) {
   if (!settings) return;
   const { rows } = await query(
     `UPDATE messages SET
-       spam_verdict = CASE WHEN $2::boolean THEN 'spam' ELSE spam_verdict END,
-       spam_score_ml = CASE WHEN $2::boolean THEN $3::float ELSE spam_score_ml END,
+       spam_verdict = COALESCE($2, spam_verdict),
+       spam_score_ml = CASE WHEN $2 = 'spam' THEN $3::float ELSE spam_score_ml END,
        spam_details = COALESCE(spam_details, '{}'::jsonb) || $4::jsonb
      WHERE id = $1 AND spam_user_override IS NULL AND spam_verdict IS DISTINCT FROM 'spam'
        AND folder = $5 AND uid = $6 AND is_deleted = false
      RETURNING *`,
-    [row.id, verdict.spam, answer.confidence,
-      JSON.stringify({ ai: { ...answer, ...(verdict.move ? { movePending: true } : {}) }, ...(verdict.spam ? { method: 'ai' } : {}) }),
+    [row.id, verdict, answer.confidence,
+      JSON.stringify({ ai: { ...answer, verdict, ...(verdict === 'spam' ? { movePending: true } : {}) }, ...(verdict ? { method: 'ai' } : {}) }),
       row.folder, row.uid],
   );
   const current = rows[0];
-  if (!current || !verdict.spam) return;
+  if (!current) return;
 
-  if (verdict.move) await moveToSpam(current, settings, imapManager);
-  else announce(current, settings, imapManager);
+  if (verdict === 'spam') await moveToSpam(current, settings, imapManager);
+  else if (current.spam_verdict !== row.spam_verdict) announce(current, settings, imapManager);
 }
 
 const announce = (row, settings, imapManager) => imapManager?.broadcast(
@@ -90,7 +86,7 @@ async function moveToSpam(row, settings, imapManager) {
       const account = (await query('SELECT * FROM email_accounts WHERE id = $1', [row.account_id])).rows[0];
       if (spamFolder && account) {
         moved = await autoMove({ ...row, owner_id: settings.owner_id, account_email: settings.account_email },
-          spamFolder, imapManager.spamMoveFacade(account), row.id, { unreadOnly: true });
+          spamFolder, imapManager.spamMoveFacade(account), row.id);
       }
     }
   } catch (err) {

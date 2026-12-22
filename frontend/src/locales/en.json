@@ -2256,6 +2256,8 @@
     "records": "records",
     "howItWorks": "How it works: your manual Mark as spam / Not spam choices train the model. Auto-classified messages never re-train it. Rules are always on; the ML model joins once you have 50+ training records.",
     "badgeLabel": "SPAM INDEX",
+    "unsureLabel": "Possible spam",
+    "unsureTitle": "This may be spam — click for details",
     "badgeTitle": "Auto-classified as spam — click for details",
     "explainTitle": "Why was this marked as spam?",
     "explainVerdict": "Verdict",
@@ -2285,7 +2287,7 @@
       "mode": {
         "off": "Off",
         "tag": "Mark suspected spam, leave it in the inbox",
-        "move": "Mark it, and move clear cases to the spam folder"
+        "move": "Move spam to the spam folder, mark uncertain cases in the inbox"
       },
       "noServer": "No AI server is set up yet, so nothing is checked.",
       "waiting": "{{n}} messages are waiting to be checked",

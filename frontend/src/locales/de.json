@@ -2256,6 +2256,8 @@
     "records": "Datensätze",
     "howItWorks": "So funktioniert es: Ihre manuellen Als-Spam/Nicht-Spam-Entscheidungen trainieren das Modell. Automatisch klassifizierte Nachrichten trainieren es nie erneut. Regeln sind immer aktiv; das ML-Modell kommt ab 50+ Datensätzen dazu.",
     "badgeLabel": "SPAM-INDEX",
+    "unsureLabel": "Spamverdacht",
+    "unsureTitle": "Könnte Spam sein — klicken für Details",
     "badgeTitle": "Automatisch als Spam klassifiziert — klicken für Details",
     "explainTitle": "Warum wurde dies als Spam markiert?",
     "explainVerdict": "Ergebnis",
@@ -2285,7 +2287,7 @@
       "mode": {
         "off": "Aus",
         "tag": "Verdächtiges markieren, im Posteingang lassen",
-        "move": "Markieren und klare Fälle in den Spam-Ordner verschieben"
+        "move": "Spam in den Spam-Ordner verschieben, Unsicheres im Posteingang markieren"
       },
       "noServer": "Es ist noch kein KI-Server eingerichtet, daher wird nichts geprüft.",
       "waiting": "{{n}} Nachrichten warten auf die Prüfung",
