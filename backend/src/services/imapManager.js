@@ -5149,6 +5149,7 @@ export class ImapManager {
     try {
       const selectedBefore = client.mailbox;
       const lock = await client.getMailboxLock(folder);
+      const toCategorize = [];
       try {
         // The same mailbox object means no SELECT ran, so on a long-lived session the view
         // may be frozen and the UID phase below would see no new mail (see
@@ -5474,8 +5475,7 @@ export class ImapManager {
               // Not for mail that was there before MailFlow (see notifyFromUid): adding an account
               // would send its history to the AI server.
               if (categorize && folder === 'INBOX' && !(notifyFromUid && Number(parsed.uid) < notifyFromUid)) {
-                queueAutoCategory(account.id, result.rows[0].id)
-                  .catch(err => console.warn(`AI categorization not queued (msg ${result.rows[0].id}):`, err.message));
+                toCategorize.push(result.rows[0].id);
               }
             }
             // Propagate resolved thread_id to any earlier messages that used this
@@ -5838,6 +5838,13 @@ export class ImapManager {
         return { insertedCount, broadcastedNewMessages };
       } finally {
         lock.release();
+        // Only now, so that the block list and inbox rules have run: what they moved, deleted or put
+        // in a category must not reach the AI server. In the finally, because a sync that fails
+        // after inserting has stored these rows, and no later one sees them as new.
+        for (const id of toCategorize) {
+          queueAutoCategory(account.id, id)
+            .catch(err => console.warn(`AI categorization not queued (msg ${id}):`, err.message));
+        }
       }
     } catch (err) {
       console.error(`Message sync error for ${logAccount(account)}/${folder}:`, extractImapError(err));

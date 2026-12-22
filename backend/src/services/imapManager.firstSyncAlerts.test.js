@@ -292,6 +292,30 @@ describe('AI categorization of new mail', () => {
     expect(queued()).toEqual([['acct-912', 'row-503']]);
   });
 
+  it('queues only after the inbox rules have run, however long the sync takes', async () => {
+    folderRow = { uid_validity: 100, highest_modseq: null, notify_from_uid: 0, notify_uid_validity: 100 };
+    let queuedBeforeRules;
+    applyInboxRules.mockImplementationOnce(async (messages) => {
+      queuedBeforeRules = queued().length;
+      return { remaining: messages, mutedIds: new Set(), notifyMessages: [] };
+    });
+    await makeMgr().syncMessages(sorted, makeClient({ uids: [501], uidNext: 502 }), 'INBOX', 50, false, true);
+    expect(queuedBeforeRules).toBe(0);
+    expect(queued()).toEqual([['acct-912', 'row-501']]);
+  });
+
+  it('still queues mail that was stored when the sync fails afterwards', async () => {
+    folderRow = { uid_validity: 100, highest_modseq: null, notify_from_uid: 0, notify_uid_validity: 100 };
+    const answer = query.getMockImplementation();
+    query.mockImplementation(async (sql, params) => {
+      if (/UPDATE folders\s+SET total_count/.test(sql)) throw new Error('connection lost');
+      return answer(sql, params);
+    });
+    await expect(makeMgr().syncMessages(sorted, makeClient({ uids: [501], uidNext: 502 }), 'INBOX', 50, false, true))
+      .rejects.toThrow('connection lost');
+    expect(queued()).toEqual([['acct-912', 'row-501']]);
+  });
+
   it('queues nothing for other folders or an account without categories', async () => {
     const mgr = makeMgr();
     folderRow = { uid_validity: 100, highest_modseq: null, notify_from_uid: 0, notify_uid_validity: 100 };
