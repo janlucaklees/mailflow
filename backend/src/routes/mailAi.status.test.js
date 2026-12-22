@@ -9,7 +9,7 @@ vi.mock('../middleware/auth.js', () => ({
 vi.mock('../services/db.js', () => ({ query: vi.fn(async () => ({ rows: [mocks.user] })) }));
 vi.mock('../services/mailAi.js', () => ({
   getMailAiConfig: async () => ({ baseUrl: 'x', model: 'm' }),
-  completeJson: vi.fn(), getPublicMailAiConfig: vi.fn(), saveMailAiConfig: vi.fn(),
+  askDecisions: vi.fn(), getPublicMailAiConfig: vi.fn(), saveMailAiConfig: vi.fn(),
 }));
 vi.mock('../services/mailAiQueue.js', () => ({
   getMailAiQueueStatus: async () => ({ waiting: 0, paused: false, lastError: null }), resumeMailAiQueue: vi.fn(),

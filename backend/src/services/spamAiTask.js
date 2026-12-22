@@ -45,11 +45,11 @@ export async function runSpamAiCheck(row, { imapManager }) {
     return;
   }
 
-  const answer = await askAboutSpam(describeEmail(row, {
+  const probability = await askAboutSpam(describeEmail(row, {
     headers: details.headers || {},
     trustedAuthservId: normalizeAuthservId(settings.trusted_authserv_id),
   }));
-  const verdict = judge(answer);
+  const verdict = judge(probability);
 
   // Minutes can pass while the model thinks. The user may have switched the check off, or from
   // moving to marking, and only a row still where it was, and still undecided, is written and moved.
@@ -63,8 +63,8 @@ export async function runSpamAiCheck(row, { imapManager }) {
      WHERE id = $1 AND spam_user_override IS NULL AND spam_verdict IS DISTINCT FROM 'spam'
        AND folder = $5 AND uid = $6 AND is_deleted = false
      RETURNING *`,
-    [row.id, verdict, answer.confidence,
-      JSON.stringify({ ai: { ...answer, verdict, ...(verdict === 'spam' ? { movePending: true } : {}) }, ...(verdict ? { method: 'ai' } : {}) }),
+    [row.id, verdict, probability,
+      JSON.stringify({ ai: { probability, verdict, ...(verdict === 'spam' ? { movePending: true } : {}) }, ...(verdict ? { method: 'ai' } : {}) }),
       row.folder, row.uid],
   );
   const current = rows[0];

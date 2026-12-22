@@ -4,7 +4,7 @@
 import { Router } from 'express';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { query } from '../services/db.js';
-import { completeJson, getMailAiConfig, getPublicMailAiConfig, saveMailAiConfig } from '../services/mailAi.js';
+import { askDecisions, getMailAiConfig, getPublicMailAiConfig, saveMailAiConfig } from '../services/mailAi.js';
 import { getMailAiQueueStatus, resumeMailAiQueue } from '../services/mailAiQueue.js';
 
 const router = Router();
@@ -37,11 +37,9 @@ router.put('/config', requireAdmin, async (req, res) => {
 router.post('/test', requireAdmin, async (_req, res) => {
   const startedAt = Date.now();
   try {
-    await completeJson({
-      name: 'connection_test',
-      schema: { type: 'object', required: ['ok'], additionalProperties: false, properties: { ok: { type: 'boolean' } } },
-      messages: [{ role: 'user', content: 'Answer with the JSON object {"ok": true}.' }],
-      maxTokens: 50,
+    await askDecisions({
+      state: 'The sky is blue.',
+      questions: { test: { instructions: 'Which colour is the sky?', criteria: { blue: 'Blue', green: 'Green' } } },
     });
   } catch (err) {
     if (err.name !== 'MailAiError') throw err;

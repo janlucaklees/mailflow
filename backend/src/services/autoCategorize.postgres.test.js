@@ -87,7 +87,7 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('AI categorization in P
     await switchOn([account]);
     resumeMailAiQueue();
     fetchMock.mockImplementation(async () => new Response(
-      JSON.stringify({ choices: [{ message: { content: '{"category":"promotion"}' } }] }), { status: 200 }));
+      JSON.stringify({ answers: { category: { probabilities: { primary: 0.1, newsletter: 0.2, promotion: 0.5, automated: 0.1, social: 0.1 } } } }), { status: 200 }));
   });
 
   it('shows a new message only once it is sorted', async () => {
@@ -115,7 +115,7 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('AI categorization in P
     const drained = drainMailAiQueue();
     await settled;
     expect(await listed(id)).toBe(true);
-    reply(new Response(JSON.stringify({ choices: [{ message: { content: '{"category":"promotion"}' } }] }), { status: 200 }));
+    reply(new Response(JSON.stringify({ answers: { category: { probabilities: { primary: 0.1, newsletter: 0.2, promotion: 0.5, automated: 0.1, social: 0.1 } } } }), { status: 200 }));
     await drained;
     expect(await stored(id)).toEqual({ category: 'newsletter', category_source: null });
     expect(await jobs()).toBe(0);

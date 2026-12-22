@@ -12,12 +12,13 @@ vi.mock('./db.js', () => ({
 vi.mock('./encryption.js', () => ({ encrypt: v => `enc(${v})`, decrypt: v => v.slice(4, -1) }));
 vi.mock('./connectionPolicy.js', () => ({ getConnectionPolicy: vi.fn(async () => ({ allowPrivateHosts: true })) }));
 
-const { completeJson, getPublicMailAiConfig, invalidateMailAiConfig, MASKED_KEY, saveMailAiConfig } = await import('./mailAi.js');
+const { askDecisions, getPublicMailAiConfig, invalidateMailAiConfig, MASKED_KEY, saveMailAiConfig } = await import('./mailAi.js');
 const { getConnectionPolicy } = await import('./connectionPolicy.js');
 
-const reply = (content, status = 200) => new Response(
-  JSON.stringify(status === 200 ? { choices: [{ message: { content } }] } : { error: { message: content } }), { status });
-const ask = (fetchFn, timeoutMs) => completeJson({ name: 'x', schema: { type: 'object' }, messages: [] }, { fetchFn, timeoutMs });
+const QUESTION = { instructions: 'Is this spam?', criteria: { spam: 'Spam', ok: 'Not spam' } };
+const answer = (probabilities) => new Response(JSON.stringify({ answers: { q: { type: 'choice', choice: 'spam', probabilities } } }));
+const refusal = (message, status) => new Response(JSON.stringify({ error: { message } }), { status });
+const ask = (fetchFn, timeoutMs) => askDecisions({ state: 'the mail', questions: { q: QUESTION } }, { fetchFn, timeoutMs });
 
 beforeEach(async () => {
   db.value = null;
@@ -51,7 +52,7 @@ describe('mail AI server from the environment', () => {
     invalidateMailAiConfig();
   };
   const sentTo = async () => {
-    const fetchFn = vi.fn(async () => reply('{"ok":true}'));
+    const fetchFn = vi.fn(async () => answer({ spam: 0.8, ok: 0.2 }));
     await ask(fetchFn);
     const [url, init] = fetchFn.mock.calls[0];
     return [url, init.headers.Authorization, JSON.parse(init.body).model];
@@ -62,21 +63,21 @@ describe('mail AI server from the environment', () => {
 
   it('is used while none is saved, and its key is never shown', async () => {
     setEnv('https://ai.home.example/v1/', 'local', 'env-key');
-    expect(await sentTo()).toEqual(['https://ai.home.example/v1/chat/completions', 'Bearer env-key', 'local']);
+    expect(await sentTo()).toEqual(['https://ai.home.example/v1/systemone', 'Bearer env-key', 'local']);
     expect(await getPublicMailAiConfig()).toEqual({ baseUrl: 'https://ai.home.example/v1', model: 'local', apiKey: MASKED_KEY });
   });
 
   it('gives way to the saved server as a whole, so its key goes nowhere else', async () => {
     setEnv('https://ai.home.example/v1', 'local', 'env-key');
     await saveMailAiConfig({ baseUrl: 'http://10.0.0.5:11434/v1', model: 'm', apiKey: '' });
-    expect(await sentTo()).toEqual(['http://10.0.0.5:11434/v1/chat/completions', undefined, 'm']);
+    expect(await sentTo()).toEqual(['http://10.0.0.5:11434/v1/systemone', undefined, 'm']);
   });
 
   it('keeps the key when only the model is changed in the settings, and asks for one for another server', async () => {
     setEnv('https://10.0.0.8/v1', 'local', 'env-key');
     await expect(saveMailAiConfig({ baseUrl: 'http://10.0.0.6/v1', model: 'm', apiKey: MASKED_KEY })).rejects.toThrow(/API key again/);
     await saveMailAiConfig({ baseUrl: 'https://10.0.0.8/v1', model: 'other', apiKey: MASKED_KEY });
-    expect(await sentTo()).toEqual(['https://10.0.0.8/v1/chat/completions', 'Bearer env-key', 'other']);
+    expect(await sentTo()).toEqual(['https://10.0.0.8/v1/systemone', 'Bearer env-key', 'other']);
   });
 
   it.each([['', 'local'], ['ai.home.example', 'local'], ['https://ai.home.example/v1', '']])('is ignored, with a warning, when incomplete: "%s" "%s"', async (url, model) => {
@@ -90,34 +91,34 @@ describe('mail AI server from the environment', () => {
   });
 });
 
-describe('completeJson', () => {
-  it('sends schema and key, and reads the answer', async () => {
-    const fetchFn = vi.fn(async () => reply('{"ok":true}'));
-    expect(await ask(fetchFn)).toEqual({ ok: true });
+describe('askDecisions', () => {
+  it('sends the questions and the key, and reads the probabilities', async () => {
+    const fetchFn = vi.fn(async () => answer({ spam: 0.8, ok: 0.2 }));
+    expect(await ask(fetchFn)).toEqual({ q: { spam: 0.8, ok: 0.2 } });
     const [url, init] = fetchFn.mock.calls[0];
-    expect(url).toBe('http://10.0.0.5:11434/v1/chat/completions');
+    expect(url).toBe('http://10.0.0.5:11434/v1/systemone');
     expect(init.headers.Authorization).toBe('Bearer secret');
     expect(init.redirect).toBe('error');
-    expect(JSON.parse(init.body)).toMatchObject({ response_format: { type: 'json_schema' }, reasoning_effort: 'none' });
-  });
-
-  it('reads JSON wrapped in reasoning and a code fence', async () => {
-    expect(await ask(async () => reply('<think>{no}</think>Here:\n```json\n{"ok":1}\n```'))).toEqual({ ok: 1 });
-  });
-
-  it('asks again without reasoning_effort when a server rejects the request', async () => {
-    const fetchFn = vi.fn().mockResolvedValueOnce(reply('unknown field', 400)).mockResolvedValueOnce(reply('{"ok":1}'));
-    expect(await ask(fetchFn)).toEqual({ ok: 1 });
-    expect(JSON.parse(fetchFn.mock.calls[1][1].body)).not.toHaveProperty('reasoning_effort');
+    expect(JSON.parse(init.body)).toEqual({ model: 'm', state: 'the mail', questions: { q: { type: 'choice', ...QUESTION } } });
   });
 
   it.each([
     ['an unreachable server', async () => { throw new TypeError('fetch failed'); }, true],
-    ['a missing model', async () => reply('model not found', 404), true],
-    ['a message the server rejects', async () => reply('too long', 400), false],
-    ['an answer without JSON', async () => reply('I think it is spam'), false],
+    ['an overloaded server', async () => refusal('busy', 503), true],
+    ['a missing model', async () => refusal('model not found', 404), true],
+    ['a message the server rejects', async () => refusal('too long', 400), false],
+    ['an answer that is missing', async () => new Response('{"answers":{}}'), false],
+    ['an answer without a number for each choice', async () => answer({ spam: 0.8 }), false],
+    ['a number that is no probability', async () => answer({ spam: 80, ok: 20 }), false],
+    ['a page that is not JSON', async () => new Response('<html>'), false],
   ])('tells %s apart', async (_name, fetchFn, retryable) => {
     await expect(ask(fetchFn)).rejects.toMatchObject({ name: 'MailAiError', retryable });
+  });
+
+  it('sends a message the server rejects only once', async () => {
+    const fetchFn = vi.fn(async () => refusal('too long', 400));
+    await expect(ask(fetchFn)).rejects.toThrow('The AI server answered 400: too long');
+    expect(fetchFn).toHaveBeenCalledOnce();
   });
 
   it('reports a timeout as such, since the message or the server can be the cause', async () => {

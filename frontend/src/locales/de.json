@@ -2285,7 +2285,7 @@
     "nothingInConversation": "In dieser Konversation gibt es nichts als Spam zu markieren",
     "ai": {
       "title": "KI-Prüfung",
-      "help": "Nachrichten, die die Regeln nicht klären können, liest ein Sprachmodell auf deinem eigenen Server. Es vergleicht, von wem eine Nachricht angeblich kommt und woher sie wirklich stammt.",
+      "help": "Mails, bei denen die Regeln nicht weiterkommen, liest ein Decision Model auf deinem eigenen Server. Es nennt die Wahrscheinlichkeit, dass eine Mail Spam ist.",
       "mode": {
         "off": "Aus",
         "tag": "Verdächtiges markieren, im Posteingang lassen",
@@ -2294,14 +2294,14 @@
       "noAccount": "Die Prüfung ist noch für kein Konto eingeschaltet. Das geht in den Einstellungen des Kontos.",
       "noServer": "Es ist noch kein KI-Server eingerichtet, daher wird nichts geprüft.",
       "waiting": "{{n}} Nachrichten warten auf die Prüfung",
-      "serverHelp": "Gilt für alle Benutzer. Jeder OpenAI-kompatible Server funktioniert, zum Beispiel Ollama. Der Text eingehender Mails wird an diese Adresse gesendet. Für einen Server im eigenen Netz müssen unter Sicherheit private Hosts erlaubt sein.",
+      "serverHelp": "Gilt für alle Benutzer. Jeder Server mit einem Decision Model unter /v1/systemone funktioniert, zum Beispiel llama.cpp oder Ollama. Ein Chat-Modell funktioniert nicht. Der Text eingehender Mails wird an diese Adresse gesendet. Für einen Server im eigenen Netz müssen unter Sicherheit private Hosts erlaubt sein.",
       "baseUrl": "Serveradresse",
       "model": "Modellname",
       "apiKey": "API-Schlüssel (optional)",
       "test": "Verbindung testen",
       "testOk": "Der Server hat nach {{seconds}} s geantwortet",
       "explainTitle": "KI-Einschätzung",
-      "claimed": "Gibt sich aus als"
+      "probability": "Wahrscheinlichkeit für Spam"
     }
   },
   "contacts": {

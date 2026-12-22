@@ -2285,7 +2285,7 @@
     "nothingInConversation": "Nothing to mark as spam in this conversation",
     "ai": {
       "title": "AI check",
-      "help": "Messages the rules cannot settle are read by a language model on your own server. It compares who a message claims to be from with where it really came from.",
+      "help": "Messages the rules cannot settle are read by a decision model on your own server. It gives the probability that a message is spam.",
       "mode": {
         "off": "Off",
         "tag": "Mark suspected spam, leave it in the inbox",
@@ -2294,14 +2294,14 @@
       "noAccount": "The check is not turned on for any account yet. Turn it on in the account's settings.",
       "noServer": "No AI server is set up yet, so nothing is checked.",
       "waiting": "{{n}} messages are waiting to be checked",
-      "serverHelp": "For all users. Any OpenAI-compatible server works, such as Ollama. The text of incoming mail is sent to this address. A server in your own network needs private hosts allowed under Security.",
+      "serverHelp": "For all users. Any server with a decision model behind /v1/systemone works, such as llama.cpp or Ollama; a chat model does not. The text of incoming mail is sent to this address. A server in your own network needs private hosts allowed under Security.",
       "baseUrl": "Server address",
       "model": "Model name",
       "apiKey": "API key (optional)",
       "test": "Test connection",
       "testOk": "The server answered after {{seconds}} s",
       "explainTitle": "AI assessment",
-      "claimed": "Claims to be from"
+      "probability": "Probability of spam"
     }
   },
   "contacts": {

@@ -81,11 +81,7 @@ export default function SpamExplainModal({ messageId, onClose }) {
             {ai && (
               <div>
                 <div style={sectionTitle}>{t('spam.ai.explainTitle')}</div>
-                <div style={{ fontSize: 13 }}>{ai.reason || '—'}</div>
-                <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 4 }}>
-                  {ai.claimedSender ? `${t('spam.ai.claimed')}: ${ai.claimedSender} · ` : ''}
-                  {t('spam.explainConfidence')}: {Math.round((ai.confidence ?? 0) * 100)}%
-                </div>
+                <div style={{ fontSize: 13 }}>{t('spam.ai.probability')}: {Math.round((ai.probability ?? 0) * 100)}%</div>
               </div>
             )}
 
