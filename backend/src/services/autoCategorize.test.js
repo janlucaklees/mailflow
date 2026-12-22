@@ -62,6 +62,13 @@ describe('autoCategorizeMessage', () => {
     expect(completeJson).not.toHaveBeenCalled();
   });
 
+  it('changes nothing when the setting is switched off while the model is thinking', async () => {
+    completeJson.mockImplementation(async () => { wanted = false; return { category: 'promotion' }; });
+    await run();
+    expect(updates()).toEqual([]);
+    expect(imapManager.broadcast).not.toHaveBeenCalled();
+  });
+
   it('announces nothing when the user chose a category while the model was thinking', async () => {
     updated = 0;
     await run();

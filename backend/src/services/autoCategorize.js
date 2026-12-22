@@ -84,6 +84,9 @@ export async function autoCategorizeMessage(message, { imapManager } = {}) {
   // Not every server enforces the schema.
   if (!CATEGORIES.includes(category)) throw new MailAiError('The AI server returned no known category');
 
+  // Or while the model was thinking: its answer no longer changes anything.
+  if (!(await isWanted(message.account_id))) return;
+
   // Primary is stored too, as itself, like one the user chose: NULL would mean nobody decided.
   const { rowCount } = await query(
     `UPDATE messages SET category = $1, category_source = 'ai'
