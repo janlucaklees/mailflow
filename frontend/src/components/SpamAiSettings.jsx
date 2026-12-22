@@ -1,0 +1,99 @@
+import { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useStore } from '../store/index.js';
+import { mailAiApi, spamApi } from '../utils/spamApi.js';
+
+// The AI check of the antispam settings: what it may do, which every user picks for themselves,
+// and the server it asks, which an admin sets up once for the installation.
+
+const MODES = ['off', 'tag', 'move'];
+
+const inputStyle = {
+  width: '100%', boxSizing: 'border-box', padding: '6px 8px', borderRadius: 8, fontSize: 13,
+  border: '1px solid var(--border)', background: 'var(--bg-input, transparent)', color: 'var(--text-primary)',
+};
+const buttonStyle = {
+  padding: '7px 14px', borderRadius: 8, border: '1px solid var(--border)', cursor: 'pointer',
+  background: 'transparent', color: 'var(--text-primary)', fontSize: 13, fontWeight: 600,
+};
+const helpStyle = { fontSize: 12.5, color: 'var(--text-secondary)' };
+
+export default function SpamAiSettings({ mode, onModeSaved }) {
+  const { t } = useTranslation();
+  const isAdmin = useStore(s => !!s.user?.isAdmin);
+  const addNotification = useStore(s => s.addNotification);
+  const [server, setServer] = useState(null);
+  const [status, setStatus] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    mailAiApi.getStatus().then(s => { if (alive) setStatus(s); }).catch(() => {});
+    if (isAdmin) mailAiApi.getConfig().then(c => { if (alive) setServer(c); }).catch(() => {});
+    return () => { alive = false; };
+  }, [isAdmin]);
+
+  const run = async (action) => {
+    setBusy(true);
+    try {
+      addNotification({ type: 'ok', title: await action() });
+    } catch (err) {
+      addNotification({ type: 'error', title: err.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const chooseMode = (value) => run(async () => {
+    onModeSaved((await spamApi.setAiMode(value)).aiMode);
+    return t('spam.saved');
+  });
+  const saveServer = () => run(async () => {
+    setServer(await mailAiApi.saveConfig(server));
+    setStatus(await mailAiApi.getStatus());
+    return t('spam.saved');
+  });
+  const testServer = () => run(async () => t('spam.ai.testOk', { seconds: ((await mailAiApi.test()).ms / 1000).toFixed(1) }));
+
+  const field = (key, label, extra) => (
+    <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+      {label}
+      <input value={server[key]} onChange={e => setServer({ ...server, [key]: e.target.value })}
+        spellCheck={false} autoComplete="off" style={inputStyle} {...extra} />
+    </label>
+  );
+
+  return (
+    <div style={{ borderTop: '1px solid var(--border-subtle)', marginTop: 8, padding: '14px 0', display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div style={{ fontWeight: 600, fontSize: 14 }}>{t('spam.ai.title')}</div>
+      <div style={helpStyle}>{t('spam.ai.help')}</div>
+
+      <div role="radiogroup" aria-label={t('spam.ai.title')} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {MODES.map(value => (
+          <label key={value} style={{ display: 'flex', alignItems: 'baseline', gap: 8, fontSize: 13, cursor: 'pointer' }}>
+            <input type="radio" name="spam-ai-mode" checked={mode === value} disabled={busy}
+              onChange={() => chooseMode(value)} style={{ accentColor: 'var(--accent)' }} />
+            {t(`spam.ai.mode.${value}`)}
+          </label>
+        ))}
+      </div>
+
+      {status && !status.configured && <div style={helpStyle}>{t('spam.ai.noServer')}</div>}
+      {status?.waiting > 0 && <div style={helpStyle}>{t('spam.ai.waiting', { n: status.waiting })}</div>}
+      {status?.lastError && <div style={{ fontSize: 12.5, color: 'var(--danger, #dc2626)' }}>{status.lastError}</div>}
+
+      {server && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 6 }}>
+          <div style={helpStyle}>{t('spam.ai.serverHelp')}</div>
+          {field('baseUrl', t('spam.ai.baseUrl'), { placeholder: 'http://ai.example:11434/v1' })}
+          {field('model', t('spam.ai.model'))}
+          {field('apiKey', t('spam.ai.apiKey'), { type: 'password', autoComplete: 'new-password' })}
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" onClick={saveServer} disabled={busy} style={buttonStyle}>{t('spam.save')}</button>
+            <button type="button" onClick={testServer} disabled={busy || !status?.configured} style={buttonStyle}>{t('spam.ai.test')}</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

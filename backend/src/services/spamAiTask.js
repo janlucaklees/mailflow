@@ -1,0 +1,81 @@
+// The 'spam' task of the mail AI queue: messages the rules left open are put to the model.
+//
+// Off unless the user turns it on (users.preferences.spamAiMode):
+//   'tag'  — a message the model calls spam gets the badge and stays in the inbox
+//   'move' — one it is sure about, with something else speaking against it too, is moved as well
+
+import { query } from './db.js';
+import { getMailAiConfig } from './mailAi.js';
+import { enqueueMailAiJob, registerMailAiTask } from './mailAiQueue.js';
+import { askAboutSpam, describeEmail, judge } from './spamAiCheck.js';
+import { autoMove, isInbox } from './spamPipeline.js';
+import { normalizeAuthservId } from './spamParser.js';
+import { resolveSpamFolder } from '../utils/mailUtils.js';
+
+async function loadSettings(accountId) {
+  const { rows } = await query(
+    `SELECT a.antispam_enabled, a.folder_mappings, a.trusted_authserv_id, a.email_address AS account_email,
+            u.id AS owner_id, u.ai_enabled, u.preferences->>'spamEnabled' AS master, u.preferences->>'spamAiMode' AS mode
+     FROM email_accounts a JOIN users u ON u.id = a.user_id WHERE a.id = $1`,
+    [accountId],
+  );
+  const row = rows[0];
+  if (!row || !row.antispam_enabled || row.master === 'false' || row.ai_enabled !== true) return null;
+  return row.mode === 'tag' || row.mode === 'move' ? row : null;
+}
+
+/** Called with the pipeline's result for a newly inserted message. */
+export async function queueSpamAiCheck(messageId, result) {
+  if (!result?.open || !(await getMailAiConfig())) return;
+  const { rows } = await query('SELECT account_id FROM messages WHERE id = $1', [messageId]);
+  if (rows[0] && await loadSettings(rows[0].account_id)) await enqueueMailAiJob('spam', messageId);
+}
+
+export async function runSpamAiCheck(row, { imapManager }) {
+  const settings = await loadSettings(row.account_id);
+  const details = row.spam_details || {};
+  // The second look, or the user, may have settled it since it was queued.
+  if (!settings || row.spam_user_override || row.spam_verdict === 'spam'
+      || !isInbox({ ...row, folder_mappings: settings.folder_mappings })) return;
+
+  const answer = await askAboutSpam(describeEmail(row, {
+    headers: details.headers || {},
+    trustedAuthservId: normalizeAuthservId(settings.trusted_authserv_id),
+  }));
+  const verdict = judge(answer, { rulesScore: details.blendedScore || 0 });
+
+  // Minutes can pass while the model thinks. Only a row still where it was, and still undecided,
+  // is written and moved.
+  const { rows } = await query(
+    `UPDATE messages SET
+       spam_verdict = CASE WHEN $2::boolean THEN 'spam' ELSE spam_verdict END,
+       spam_score_ml = CASE WHEN $2::boolean THEN $3::float ELSE spam_score_ml END,
+       spam_details = COALESCE(spam_details, '{}'::jsonb) || $4::jsonb
+     WHERE id = $1 AND spam_user_override IS NULL AND spam_verdict IS DISTINCT FROM 'spam'
+       AND folder = $5 AND uid = $6 AND is_deleted = false
+     RETURNING *`,
+    [row.id, verdict.spam, answer.confidence,
+      JSON.stringify({ ai: answer, ...(verdict.spam ? { method: 'ai' } : {}) }), row.folder, row.uid],
+  );
+  const current = rows[0];
+  if (!current || !verdict.spam) return;
+
+  // A message somebody has already opened does not vanish from under them.
+  if (settings.mode === 'move' && verdict.move && !current.is_read) {
+    const spamFolder = await resolveSpamFolder(row.account_id, settings.folder_mappings);
+    const account = (await query('SELECT * FROM email_accounts WHERE id = $1', [row.account_id])).rows[0];
+    if (spamFolder && account) {
+      try {
+        await autoMove({ ...current, owner_id: settings.owner_id, account_email: settings.account_email },
+          spamFolder, imapManager.spamMoveFacade(account), row.id);
+        return;
+      } catch (err) {
+        // The verdict stands, so the message keeps its badge; asking the model again would not help.
+        console.warn(`Mail AI: moving message ${row.id} to spam failed: ${err.message}`);
+      }
+    }
+  }
+  imapManager?.broadcast({ type: 'folder_updated', folder: row.folder, accountId: row.account_id }, settings.owner_id);
+}
+
+registerMailAiTask('spam', runSpamAiCheck);

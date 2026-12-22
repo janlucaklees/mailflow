@@ -1,4 +1,3 @@
-import { notifyMessageRowsDeleted } from './messageRowsDeleted.js';
 // Anti-spam auto-classification pipeline (v0.2) — V2-6.
 //
 // Called right after a NEW message row is inserted (imapManager processMsg,
@@ -9,6 +8,12 @@ import { notifyMessageRowsDeleted } from './messageRowsDeleted.js';
 //   3. messages.spam_user_override — ALWAYS wins, skip if set (user intent)
 //   2. per-user MNB model — active when training_records >= 50
 //   1. 15-rule engine — always on, sole classifier below 50 records
+//   0. claim checks (spamClaims.js) — a decisive one settles it: spam, and movable at
+//      any training level
+//
+// A message is classified twice: when its row is inserted, which is before its body is
+// fetched, and again (`recheck`) once the body is there. Whatever is still open after
+// that can go to the model (spamAiTask.js).
 //
 // The move is delegated to the caller via an injected `imap` facade so this
 // module never imports imapManager (avoids an import cycle mail.js ↔ index):
@@ -26,9 +31,12 @@ import { notifyMessageRowsDeleted } from './messageRowsDeleted.js';
 // deferred intent is recorded in spam_details (PR review, 2026-09-15).
 
 import { query } from './db.js';
+import { notifyMessageRowsDeleted } from './messageRowsDeleted.js';
 import { rememberDroppedRows } from './movedRowCarry.js';
-import { tokenize, extractFlagFeatures } from './spamTokenizer.js';
-import { scoreRules } from './spamRules.js';
+import { cleanText, tokenize, extractFlagFeatures } from './spamTokenizer.js';
+import { hasMailingListHeaders, normalizeContactAddress, scoreRules } from './spamRules.js';
+import { checkClaims } from './spamClaims.js';
+import { resolveSpamFolder } from '../utils/mailUtils.js';
 import { extractAuthservIds, normalizeAuthservId } from './spamParser.js';
 import { getModelForUser } from './spamModelStore.js';
 import {
@@ -37,10 +45,51 @@ import {
   extractTopTokens,
 } from './spamModel.js';
 
-// Thresholds (design §6.3 defaults; per-user configurability ships in V2-7).
+// Thresholds (design §6.3 defaults; users.preferences.spam_thresholds overrides the first two).
 export const SPAM_THRESHOLD = 0.85; // verdict spam when blended score >= this
 export const AUTO_MOVE_THRESHOLD = 0.95; // auto-move to spam folder when >= this
 export const MIN_TRAINING_RECORDS = 50; // below: rules-only
+
+// Headers the second look needs again. They are not stored anywhere else.
+const KEPT_HEADERS = ['authentication-results', 'list-id', 'list-unsubscribe'];
+const MAX_KEPT_HEADER_CHARS = 4000;
+const MAX_HTML_CHARS = 200_000;
+
+function keepHeaders(headers) {
+  if (!headers || Array.isArray(headers)) return {};
+  return Object.fromEntries(KEPT_HEADERS
+    .filter(name => headers[name])
+    .map(name => [name, String(headers[name]).slice(0, MAX_KEPT_HEADER_CHARS)]));
+}
+
+const threshold = (value, fallback) => (typeof value === 'number' ? value : fallback);
+
+/** True for the folder new mail arrives in. Only there does a claim check or the model act. */
+export function isInbox(row) {
+  return row.folder === (row.folder_mappings?.inbox || 'INBOX');
+}
+
+// Someone the user has dealt with: a contact, or a sender whose mail they took out of spam.
+// Contacts MailFlow added by itself do not count, because every inbound sender becomes one,
+// spammers included, until the user writes to them.
+async function isKnownSender(row) {
+  const address = String(row.from_email || '').trim().toLowerCase();
+  if (!address) return false;
+  const { rows } = await query(
+    `SELECT EXISTS (
+       SELECT 1 FROM contacts
+       WHERE user_id = $1 AND (is_auto = false OR send_count > 0)
+         AND (lower(primary_email) = $2
+              OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(emails) = 'array' THEN emails ELSE '[]'::jsonb END) e WHERE lower(e->>'value') = $2))
+     ) OR EXISTS (
+       SELECT 1 FROM spam_training_log l
+       JOIN messages m ON m.account_id = l.account_id AND m.message_id = l.message_id_header
+       WHERE l.user_id = $1 AND l.label = 'ham' AND lower(m.from_email) = $2
+     ) AS known`,
+    [row.owner_id, address],
+  );
+  return rows[0]?.known === true;
+}
 
 const round = (n, places = 3) => Math.round(n * 10 ** places) / 10 ** places;
 
@@ -51,6 +100,8 @@ const round = (n, places = 3) => Math.round(n * 10 ** places) / 10 ** places;
  * @param {Object} [opts]
  *   @param {Object} [opts.headers] — raw headers from the parsed message
  *     (Authentication-Results etc.); optional, auth flags stay neutral.
+ *   @param {boolean} [opts.recheck=false] — second look, now that the body is stored. Uses
+ *     the headers the first look kept, and leaves a message it already called spam alone.
  *   @param {boolean} [opts.deferAutoMove=false] — tag only: compute the verdict and
  *     record whether a move was warranted, but never move. Set by the backfill path,
  *     which classifies a whole mailbox at once (see the auto-move note below).
@@ -64,7 +115,8 @@ export async function classifyAndTagMessage(messageId, opts = {}) {
   const data = await query(`
     SELECT m.*, a.user_id AS owner_id, a.email_address AS account_email,
            a.antispam_enabled, a.folder_mappings, a.trusted_authserv_id,
-           u.preferences->>'spamEnabled' AS master_spam_enabled
+           u.preferences->>'spamEnabled' AS master_spam_enabled,
+           u.preferences->'spam_thresholds' AS spam_thresholds
     FROM messages m
     JOIN email_accounts a ON m.account_id = a.id
     JOIN users u ON u.id = a.user_id
@@ -82,15 +134,21 @@ export async function classifyAndTagMessage(messageId, opts = {}) {
     return { skipped: row.master_spam_enabled === 'false' ? 'spam_disabled' : 'antispam_disabled' };
   }
 
+  if (opts.recheck && (!row.spam_analyzed_at || row.spam_verdict === 'spam')) return { skipped: 'no_recheck' };
+  const headers = opts.recheck ? (row.spam_details?.headers || {}) : (opts.headers || []);
+  const knownSender = await isKnownSender(row);
+  const replyTo = Array.isArray(row.reply_to) ? row.reply_to[0]?.email : null;
+
   const attachments = Array.isArray(row.attachments) ? row.attachments : [];
   const msg = {
     subject: row.subject || '',
-    body: row.body_text || '',
+    body: row.body_text || (row.body_html ? cleanText(row.body_html.slice(0, MAX_HTML_CHARS)) : ''),
     bodyHtml: row.body_html || '',
     from: row.from_email ? `<${row.from_email}>` : null,
-    replyTo: null,
+    fromName: row.from_name || '',
+    replyTo: replyTo ? `<${replyTo}>` : null,
     attachments,
-    headers: opts.headers || [],
+    headers,
   };
 
   // Authentication-Results is only honored when its authserv-id is the one this
@@ -105,7 +163,7 @@ export async function classifyAndTagMessage(messageId, opts = {}) {
 
   // Layer 1: rules — always evaluated, sole scorer below 50 records.
   const rules = scoreRules(msg, {
-    userContacts: new Set(),
+    userContacts: knownSender ? new Set([normalizeContactAddress(msg.from)]) : new Set(),
     trustedAuthservIds: trustedAuthservId,
   });
 
@@ -126,21 +184,32 @@ export async function classifyAndTagMessage(messageId, opts = {}) {
     method = 'blended';
   }
 
+  const claims = isInbox(row)
+    ? checkClaims(msg, { knownSender, mailingList: hasMailingListHeaders(headers) })
+    : [];
+  const decisive = claims.some(claim => claim.decisive);
+  if (decisive) {
+    blended = 1;
+    method = 'claims';
+  } else {
+    blended = Math.min(1, blended + claims.reduce((sum, claim) => sum + claim.weight, 0));
+  }
+  const spamThreshold = threshold(row.spam_thresholds?.spamThreshold, SPAM_THRESHOLD);
+  const autoMoveThreshold = threshold(row.spam_thresholds?.autoMoveThreshold, AUTO_MOVE_THRESHOLD);
+
   // Persisted verdicts must use the vocabulary the schema already defines
   // (migration 0021 CHECK): spam | ham | unsure | pending. The ambiguous middle
   // band is therefore 'unsure', not 'uncertain' — writing 'uncertain' violated
   // the constraint and silently dropped the verdict on the UPDATE.
-  const verdict = blended >= SPAM_THRESHOLD ? 'spam' : blended < 0.3 ? 'ham' : 'unsure';
-
-  const spamFolder = row.folder_mappings?.spam || null;
+  const verdict = blended >= spamThreshold ? 'spam' : blended < 0.3 ? 'ham' : 'unsure';
 
   // Auto-move ONLY on very high confidence AND with a configured spam folder.
   // Computed before `details` so the deferred intent is recorded alongside the verdict.
-  const wouldAutoMove = verdict === 'spam'
-    && blended >= AUTO_MOVE_THRESHOLD
-    && mlActive
-    && Boolean(spamFolder)
-    && row.folder !== spamFolder;
+  const confident = verdict === 'spam' && (decisive || (blended >= autoMoveThreshold && mlActive));
+  const spamFolder = confident
+    ? row.folder_mappings?.spam || await resolveSpamFolder(row.account_id, row.folder_mappings)
+    : null;
+  const wouldAutoMove = confident && Boolean(spamFolder) && row.folder !== spamFolder;
 
   // When the caller defers the move (the backfill path), the message is TAGGED but
   // never moved: a reindex classifies a whole mailbox at once, and that many
@@ -155,7 +224,11 @@ export async function classifyAndTagMessage(messageId, opts = {}) {
     method,
     blendedScore: round(blended),
     rulesScore: round(rules.score),
-    rulesFired: rules.fired.map(r => ({ name: r.name, weight: r.weight })),
+    rulesFired: [...claims, ...rules.fired].map(r => ({
+      name: r.name, weight: r.weight, ...(r.claimed ? { claimed: r.claimed } : {}),
+    })),
+    knownSender,
+    headers: keepHeaders(headers),
     mlProbability: mlProbability == null ? null : round(mlProbability),
     mlConfidence: mlConfidence == null ? null : round(mlConfidence),
     topTokens: extractTopTokens(model, tokens, 5, flagFeatures).map(t => ({
@@ -175,15 +248,16 @@ export async function classifyAndTagMessage(messageId, opts = {}) {
     autoMoveDeferred: wouldAutoMove && deferAutoMove,
   };
 
-  await query(
+  const written = await query(
     `UPDATE messages SET
        spam_verdict = $1, spam_score_ml = $2, spam_analyzed_at = NOW(), spam_details = $3
-     WHERE id = $4`,
-    [verdict, mlProbability ?? rules.score, JSON.stringify(details), messageId],
+     WHERE id = $4 AND spam_user_override IS NULL`,
+    [verdict, decisive ? blended : mlProbability ?? rules.score, JSON.stringify(details), messageId],
   );
 
   let moved = false;
-  if (shouldMove && opts.imap) {
+  // Nothing written: the user judged the message in the meantime, so it stays where they put it.
+  if (shouldMove && opts.imap && written?.rowCount !== 0) {
     try {
       moved = await autoMove(row, spamFolder, opts.imap, messageId);
     } catch (err) {
@@ -196,6 +270,9 @@ export async function classifyAndTagMessage(messageId, opts = {}) {
     blendedScore: round(blended),
     method,
     mlProbability,
+    // Whether anyone may still ask the model: new mail in the inbox from somebody unknown.
+    open: verdict !== 'spam' && !knownSender && !deferAutoMove && isInbox(row)
+      && String(row.from_email || '').toLowerCase() !== String(row.account_email || '').toLowerCase(),
     shouldMove,
     moved,
     autoMoveDeferred: wouldAutoMove && deferAutoMove,

@@ -1,0 +1,130 @@
+// Render test for the AI check in the antispam settings: everyone picks a mode, only an admin sees
+// the server, and a refused change says why. Loader hooks as in BackupSettings.render.test.js.
+
+import { test, describe, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import { JSDOM } from 'jsdom';
+import { transform } from 'sucrase';
+
+registerHooks({
+  load(url, context, nextLoad) {
+    if (url.endsWith('react-i18next/dist/es/index.js') || url.endsWith('/react-i18next')) {
+      return { format: 'module', shortCircuit: true, source: [
+        'export const useTranslation = () => ({ t: (k, o) => (o ? k + " " + JSON.stringify(o) : k), i18n: { language: "en", changeLanguage: () => {} } });',
+        'export const initReactI18next = { type: "3rdParty", init: () => {} };',
+        'export const Trans = ({ children }) => children ?? null;',
+        'export const I18nextProvider = ({ children }) => children ?? null;',
+        'export default { useTranslation, initReactI18next };',
+      ].join('\n') };
+    }
+    if (url.endsWith('.json')) {
+      return { format: 'module', shortCircuit: true, source: `export default ${readFileSync(new URL(url), 'utf8')}` };
+    }
+    const shimViteEnv = (code) => code.replaceAll('import.meta.env', 'globalThis.__VITE_ENV__');
+    const path = url.split('?')[0];
+    if (path.endsWith('.jsx')) {
+      const out = transform(readFileSync(new URL(path), 'utf8'), { transforms: ['jsx'], jsxRuntime: 'automatic', filePath: path });
+      return { format: 'module', shortCircuit: true, source: shimViteEnv(out.code) };
+    }
+    if (url.startsWith('file:') && url.endsWith('.js')) {
+      const code = readFileSync(new URL(url), 'utf8');
+      if (code.includes('import.meta.env')) return { format: 'module', shortCircuit: true, source: shimViteEnv(code) };
+    }
+    return nextLoad(url, context);
+  },
+});
+
+const dom = new JSDOM('<div id="root"></div>', { url: 'https://mail.example.invalid', pretendToBeVisual: true });
+Object.assign(globalThis, {
+  window: dom.window, document: dom.window.document, localStorage: dom.window.localStorage,
+  CustomEvent: dom.window.CustomEvent, Node: dom.window.Node, Element: dom.window.Element,
+  HTMLElement: dom.window.HTMLElement, getComputedStyle: dom.window.getComputedStyle,
+  matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+  ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
+  IS_REACT_ACT_ENVIRONMENT: true,
+});
+dom.window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
+globalThis.requestAnimationFrame ??= cb => setTimeout(() => cb(Date.now()), 0);
+globalThis.cancelAnimationFrame ??= id => clearTimeout(id);
+globalThis.__VITE_ENV__ = { MODE: 'test', DEV: false, PROD: true };
+
+const CALLS = [];
+let status;
+let modeResponse;
+const json = (body, code = 200) => new Response(JSON.stringify(body), { status: code });
+globalThis.fetch = async (url, init = {}) => {
+  const path = String(url);
+  const method = init.method || 'GET';
+  CALLS.push({ path, method, body: init.body && JSON.parse(init.body) });
+  if (path === '/api/mail-ai/status') return json(status);
+  if (path === '/api/mail-ai/config') return json(method === 'PUT' ? JSON.parse(init.body) : { baseUrl: '', model: '', apiKey: '' });
+  if (path === '/api/spam/ai-mode') return modeResponse();
+  throw new Error(`unexpected request ${method} ${path}`);
+};
+
+const React = await import('react');
+const { createRoot } = await import('react-dom/client');
+const { act } = React;
+const { useStore } = await import('../store/index.js');
+const { default: SpamAiSettings } = await import('./SpamAiSettings.jsx');
+
+const notes = [];
+const saved = [];
+let root;
+async function show(isAdmin) {
+  await act(async () => { root?.unmount(); });
+  useStore.setState({ user: { isAdmin }, addNotification: n => notes.push(n) });
+  root = createRoot(document.getElementById('root'));
+  await act(async () => { root.render(React.createElement(SpamAiSettings, { mode: 'off', onModeSaved: m => saved.push(m) })); });
+  await act(async () => { await new Promise(r => setTimeout(r, 0)); });
+}
+const click = el => act(async () => { el.click(); await new Promise(r => setTimeout(r, 0)); });
+const type = (el, value) => act(async () => {
+  Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set.call(el, value);
+  el.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+});
+const button = label => [...document.querySelectorAll('button')].find(b => b.textContent === label);
+
+describe('AI check in the antispam settings', () => {
+  beforeEach(() => {
+    CALLS.length = 0; notes.length = 0; saved.length = 0;
+    status = { configured: false, waiting: 0, lastError: null };
+    modeResponse = () => json({ aiMode: 'tag' });
+  });
+
+  test('a user picks a mode and does not see the server', async () => {
+    await show(false);
+    assert.equal(document.querySelector('input[type=password]'), null);
+    assert.ok(!CALLS.some(c => c.path.endsWith('/config')));
+    assert.match(document.body.textContent, /spam\.ai\.noServer/);
+    await click(document.querySelectorAll('input[type=radio]')[1]);
+    assert.deepEqual(CALLS.at(-1), { path: '/api/spam/ai-mode', method: 'PATCH', body: { mode: 'tag' } });
+    assert.deepEqual(saved, ['tag']);
+  });
+
+  test('a refused mode is reported and not taken over', async () => {
+    modeResponse = () => json({ error: 'AI is not available for your account' }, 403);
+    await show(false);
+    await click(document.querySelectorAll('input[type=radio]')[2]);
+    assert.deepEqual(saved, []);
+    assert.deepEqual(notes, [{ type: 'error', title: 'AI is not available for your account' }]);
+  });
+
+  test('an admin saves the server', async () => {
+    await show(true);
+    const [url, model] = document.querySelectorAll('input:not([type=radio])');
+    await type(url, 'http://ai:1/v1');
+    await type(model, 'm');
+    await click(button('spam.save'));
+    assert.deepEqual(CALLS.find(c => c.method === 'PUT').body, { baseUrl: 'http://ai:1/v1', model: 'm', apiKey: '' });
+  });
+
+  test('says when the server is failing and mail is waiting', async () => {
+    status = { configured: true, waiting: 4, lastError: 'cannot be reached' };
+    await show(false);
+    assert.match(document.body.textContent, /spam\.ai\.waiting \{"n":4\}/);
+    assert.match(document.body.textContent, /cannot be reached/);
+  });
+});

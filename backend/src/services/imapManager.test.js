@@ -4487,6 +4487,32 @@ describe('backfill optional metadata fallback', () => {
 
 // ── v0.2 antispam ingest hook (shared by syncMessages and backfillMessages) ──
 
+describe('recheckSpamWithBody — the second antispam look', () => {
+  const account = { id: 'acct', antispam_enabled: true };
+  beforeEach(() => { classifyAndTagMessage.mockReset().mockResolvedValue(null); query.mockReset(); });
+
+  it('runs once the body of a new message is stored', async () => {
+    const mgr = new ImapManager(null);
+    query.mockResolvedValue({ rows: [] });
+    vi.spyOn(mgr, 'fetchMessageBody').mockResolvedValue({ html: null, text: 'body', attachments: [] });
+    await mgr.prefetchNewMessageBodies(account, [{ id: 'm1', uid: 5, folder: 'INBOX' }]);
+    expect(query.mock.calls.at(-1)[0]).toMatch(/UPDATE messages/);
+    expect(classifyAndTagMessage).toHaveBeenCalledWith('m1', expect.objectContaining({ recheck: true }));
+  });
+
+  it('runs too when a click had fetched the body already', async () => {
+    const mgr = new ImapManager(null);
+    query.mockResolvedValue({ rows: [{ id: 'm1' }] });
+    await mgr.prefetchNewMessageBodies(account, [{ id: 'm1', uid: 5 }]);
+    expect(classifyAndTagMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays out of accounts without antispam', async () => {
+    await new ImapManager(null).recheckSpamWithBody({ id: 'acct', antispam_enabled: false }, 'm1');
+    expect(classifyAndTagMessage).not.toHaveBeenCalled();
+  });
+});
+
 describe('maybeClassifyNewMessage — antispam ingest hook', () => {
   beforeEach(() => { classifyAndTagMessage.mockReset(); });
 

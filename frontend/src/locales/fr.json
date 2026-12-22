@@ -2262,7 +2262,9 @@
     },
     "method": {
       "rules": "Règles",
-      "blended": "Règles + ML"
+      "blended": "Règles + ML",
+      "ai": "IA (modèle de langage)",
+      "claims": "Contrôle de l'expéditeur"
     },
     "rulesFiredTitle": "Règles déclenchées",
     "noRulesFired": "Aucune règle déclenchée",
@@ -2270,7 +2272,26 @@
     "noMlTokens": "Aucun token ML",
     "conversationMovedToSpam": "Conversation déplacée dans le dossier Spam",
     "nothingFromAccount": "Aucun message de ce compte à marquer comme spam dans cette conversation",
-    "nothingInConversation": "Aucun message à marquer comme spam dans cette conversation"
+    "nothingInConversation": "Aucun message à marquer comme spam dans cette conversation",
+    "ai": {
+      "title": "Vérification par IA",
+      "help": "Les messages que les règles ne peuvent pas trancher sont lus par un modèle de langage sur votre propre serveur. Il compare l'expéditeur annoncé à l'origine réelle du message.",
+      "mode": {
+        "off": "Désactivée",
+        "tag": "Marquer les messages suspects, les laisser dans la boîte de réception",
+        "move": "Les marquer et déplacer les cas évidents vers le dossier spam"
+      },
+      "noServer": "Aucun serveur d'IA n'est encore configuré, rien n'est donc vérifié.",
+      "waiting": "{{n}} messages attendent d'être vérifiés",
+      "serverHelp": "Pour tous les utilisateurs. Tout serveur compatible OpenAI convient, comme Ollama. Le texte des messages reçus est envoyé à cette adresse. Un serveur de votre réseau exige d'autoriser les hôtes privés dans Sécurité.",
+      "baseUrl": "Adresse du serveur",
+      "model": "Nom du modèle",
+      "apiKey": "Clé API (facultative)",
+      "test": "Tester la connexion",
+      "testOk": "Le serveur a répondu après {{seconds}} s",
+      "explainTitle": "Évaluation de l'IA",
+      "claimed": "Prétend venir de"
+    }
   },
   "contacts": {
     "title": "Contacts",

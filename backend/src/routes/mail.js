@@ -2751,7 +2751,7 @@ function extractSpamFeatures(message) {
     body: message.body_text || '',
     bodyHtml: message.body_html || '',
     from: message.from_email ? `<${message.from_email}>` : null,
-    replyTo: null,
+    replyTo: Array.isArray(message.reply_to) && message.reply_to[0]?.email ? `<${message.reply_to[0].email}>` : null,
     headers: [],
     attachments,
   };
@@ -2797,6 +2797,7 @@ async function logSpamTraining(userId, message, folder, label, features) {
       body: features.body_text || '',
       bodyHtml: features.body_html || '',
       from: message.from_email ? `<${message.from_email}>` : null,
+      replyTo: Array.isArray(message.reply_to) && message.reply_to[0]?.email ? `<${message.reply_to[0].email}>` : null,
       attachments: Array.isArray(message.attachments) ? message.attachments : [],
     }, label);
   } catch (err) {

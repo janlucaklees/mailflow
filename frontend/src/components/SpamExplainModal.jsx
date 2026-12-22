@@ -20,6 +20,8 @@ export default function SpamExplainModal({ messageId, onClose }) {
     return () => { alive = false; };
   }, [messageId]);
 
+  const ai = data?.storedDetails?.ai;
+
   const overlayStyle = {
     position: 'fixed', inset: 0, zIndex: 9000,
     background: 'rgba(0,0,0,.5)',
@@ -67,12 +69,25 @@ export default function SpamExplainModal({ messageId, onClose }) {
               <div>
                 <span style={{ color: 'var(--text-secondary)' }}>{t('spam.explainConfidence')}: </span>
                 <strong>
-                  {data.mlProbability != null
+                  {data.method === 'ai' && ai
+                    ? `${Math.round(ai.confidence * 100)}%`
+                    : data.method === 'claims' ? '100%' : data.mlProbability != null
                     ? `${Math.round(data.mlProbability * 100)}%`
                     : `${Math.round((data.confidence ?? 0) * 100)}%`}
                 </strong>
               </div>
             </div>
+
+            {ai && (
+              <div>
+                <div style={sectionTitle}>{t('spam.ai.explainTitle')}</div>
+                <div style={{ fontSize: 13 }}>{ai.reason || '—'}</div>
+                <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 4 }}>
+                  {ai.claimedSender ? `${t('spam.ai.claimed')}: ${ai.claimedSender} · ` : ''}
+                  {t('spam.explainConfidence')}: {Math.round((ai.confidence ?? 0) * 100)}%
+                </div>
+              </div>
+            )}
 
             <div>
               <div style={sectionTitle}>{t('spam.rulesFiredTitle')}</div>
@@ -80,7 +95,7 @@ export default function SpamExplainModal({ messageId, onClose }) {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                   {data.rulesFired.map((r, i) => (
                     <div key={i} style={{ fontSize: 13, display: 'flex', justifyContent: 'space-between' }}>
-                      <span>✓ {r.name}</span>
+                      <span>✓ {r.name}{r.claimed ? ` (${r.claimed})` : ''}</span>
                       <span style={{ color: 'var(--text-secondary)', fontVariantNumeric: 'tabular-nums' }}>
                         {r.weight > 0 ? '+' : ''}{r.weight.toFixed(1)}
                       </span>

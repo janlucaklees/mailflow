@@ -2262,7 +2262,9 @@
     },
     "method": {
       "rules": "Regras",
-      "blended": "Regras + ML"
+      "blended": "Regras + ML",
+      "ai": "IA (modelo de linguagem)",
+      "claims": "Verificação do remetente"
     },
     "rulesFiredTitle": "Regras acionadas",
     "noRulesFired": "Nenhuma regra acionada",
@@ -2270,7 +2272,26 @@
     "noMlTokens": "Nenhum token de ML",
     "conversationMovedToSpam": "Conversa movida para Spam",
     "nothingFromAccount": "Nada desta conta para marcar como spam nesta conversa",
-    "nothingInConversation": "Nada para marcar como spam nesta conversa"
+    "nothingInConversation": "Nada para marcar como spam nesta conversa",
+    "ai": {
+      "title": "Verificação por IA",
+      "help": "As mensagens que as regras não conseguem resolver são lidas por um modelo de linguagem no seu próprio servidor. Ele compara de quem a mensagem diz ser com a origem real.",
+      "mode": {
+        "off": "Desativada",
+        "tag": "Marcar o que é suspeito e deixar na caixa de entrada",
+        "move": "Marcar e mover os casos claros para a pasta de spam"
+      },
+      "noServer": "Nenhum servidor de IA foi configurado ainda, então nada é verificado.",
+      "waiting": "{{n}} mensagens aguardam verificação",
+      "serverHelp": "Para todos os usuários. Qualquer servidor compatível com OpenAI funciona, como o Ollama. O texto dos e-mails recebidos é enviado a este endereço. Um servidor na sua rede exige permitir hosts privados em Segurança.",
+      "baseUrl": "Endereço do servidor",
+      "model": "Nome do modelo (IA)",
+      "apiKey": "Chave de API (opcional)",
+      "test": "Testar conexão",
+      "testOk": "O servidor respondeu após {{seconds}} s",
+      "explainTitle": "Avaliação da IA",
+      "claimed": "Diz ser de"
+    }
   },
   "contacts": {
     "title": "Contatos",

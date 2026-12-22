@@ -2262,7 +2262,9 @@
     },
     "method": {
       "rules": "Regole",
-      "blended": "Regole + ML"
+      "blended": "Regole + ML",
+      "ai": "IA (modello linguistico)",
+      "claims": "Controllo del mittente"
     },
     "rulesFiredTitle": "Regole attivate",
     "noRulesFired": "Nessuna regola attivata",
@@ -2270,7 +2272,26 @@
     "noMlTokens": "Nessun token ML",
     "conversationMovedToSpam": "Conversazione spostata in Spam",
     "nothingFromAccount": "Nessun messaggio di questo account da segnalare come spam in questa conversazione",
-    "nothingInConversation": "Nessun messaggio da segnalare come spam in questa conversazione"
+    "nothingInConversation": "Nessun messaggio da segnalare come spam in questa conversazione",
+    "ai": {
+      "title": "Controllo con IA",
+      "help": "I messaggi che le regole non riescono a chiarire vengono letti da un modello linguistico sul tuo server. Confronta chi dichiara di scrivere con la vera provenienza del messaggio.",
+      "mode": {
+        "off": "Disattivato",
+        "tag": "Segnala i messaggi sospetti e lasciali nella posta in arrivo",
+        "move": "Segnalali e sposta i casi chiari nella cartella spam"
+      },
+      "noServer": "Nessun server IA è ancora configurato, quindi non viene controllato nulla.",
+      "waiting": "{{n}} messaggi in attesa di controllo",
+      "serverHelp": "Per tutti gli utenti. Va bene qualsiasi server compatibile con OpenAI, come Ollama. Il testo della posta in arrivo viene inviato a questo indirizzo. Un server nella tua rete richiede di consentire gli host privati in Sicurezza.",
+      "baseUrl": "Indirizzo del server",
+      "model": "Nome del modello",
+      "apiKey": "Chiave API (facoltativa)",
+      "test": "Prova la connessione",
+      "testOk": "Il server ha risposto dopo {{seconds}} s",
+      "explainTitle": "Valutazione dell'IA",
+      "claimed": "Dichiara di essere"
+    }
   },
   "contacts": {
     "title": "Contatti",

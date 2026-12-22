@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useStore } from '../store/index.js';
 import { spamApi } from '../utils/spamApi.js';
+import SpamAiSettings from './SpamAiSettings.jsx';
 import { formatDateTime } from '../utils/formatDate.js';
 
 // Antispam settings panel (v0.2) — mounted as the "Antispam" tab in AdminPanel.
@@ -191,6 +192,8 @@ export default function SpamSettings() {
           {t('spam.perAccountHint')}
         </div>
       </Row>
+
+      <SpamAiSettings mode={status.aiMode} onModeSaved={aiMode => setStatus({ ...status, aiMode })} />
 
       {/* Thresholds */}
       <div style={{ borderTop: '1px solid var(--border-subtle)', marginTop: 8 }}>
