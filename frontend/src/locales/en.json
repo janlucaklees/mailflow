@@ -1281,6 +1281,8 @@
       "antispamSection": "Antispam",
       "antispamEnabled": "Enable antispam for this account",
       "antispamEnabledDesc": "Incoming messages are classified automatically; high-confidence spam is moved to the Junk folder.",
+      "spamAiEnabled": "Check this account's mail with AI",
+      "spamAiEnabledDesc": "A language model reads the messages the rules cannot settle. What it may do is set under Settings → Antispam.",
       "trustedAuthservLabel": "Trusted Authentication-Results ID",
       "trustedAuthservPlaceholder": "mx.example.com",
       "trustedAuthservDesc": "Only Authentication-Results headers written by this ID are trusted. Leave empty to ignore them all — an untrusted header can claim any result, including a pass.",
@@ -2283,6 +2285,7 @@
         "tag": "Mark suspected spam, leave it in the inbox",
         "move": "Mark it, and move clear cases to the spam folder"
       },
+      "noAccount": "The check is not turned on for any account yet. Turn it on in the account's settings.",
       "noServer": "No AI server is set up yet, so nothing is checked.",
       "waiting": "{{n}} messages are waiting to be checked",
       "serverHelp": "For all users. Any OpenAI-compatible server works, such as Ollama. The text of incoming mail is sent to this address. A server in your own network needs private hosts allowed under Security.",

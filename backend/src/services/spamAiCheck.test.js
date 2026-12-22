@@ -17,7 +17,7 @@ describe('describeEmail', () => {
   it('gives the model what it needs to compare claim and origin', () => {
     expect(describeEmail(row, { headers, trustedAuthservId: 'mx.test' })).toMatchObject({
       display_name: 'Telekom', from_domain: 'foo.example', reply_to: 'y@bar.example', attachments: ['r.html'],
-      link_domains: ['evil.example'], text: 'Bitte zahlen hier', authentication: { spf: 'pass', dkim: 'fail', dmarc: 'fail' },
+      link_domains: ['evil.example'], text: 'Bitte zahlen\n[hier](https://login.evil.example/x)', authentication: { spf: 'pass', dkim: 'fail', dmarc: 'fail' },
     });
   });
 
@@ -25,8 +25,20 @@ describe('describeEmail', () => {
     expect(describeEmail(row, { headers }).authentication).toBe('not available');
   });
 
+  it('tells hidden text, foreign links and a different text part apart from the message', () => {
+    const email = describeEmail({
+      ...row, body_text: 'Unser Newsletter mit vielen neuen Rezepten',
+      body_html: '<div style="display:none">Vorschau</div><p>Konto gesperrt</p><a href="https://evil.example/">paypal.de</a>',
+    });
+    expect(email).toMatchObject({
+      text: 'Konto gesperrt\n[paypal.de](https://evil.example)', hidden_text: { words: 1, start: 'Vorschau' },
+      link_mismatches: [{ shown: 'paypal.de', target: 'evil.example' }], other_text_part: { words: 6 },
+    });
+    expect(Object.keys(describeEmail(row))).not.toEqual(expect.arrayContaining(['hidden_text']));
+  });
+
   it('caps the text', () => {
-    expect(describeEmail({ ...row, body_text: 'wort '.repeat(5000) }).text.length).toBe(3000);
+    expect(describeEmail({ ...row, body_html: 'wort '.repeat(5000) }).text.length).toBeLessThanOrEqual(3000);
   });
 });
 

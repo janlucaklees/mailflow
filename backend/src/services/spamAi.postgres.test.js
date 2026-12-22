@@ -66,8 +66,8 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
   beforeEach(async () => {
     await db('DELETE FROM users');
     [user] = await db(`INSERT INTO users (username, password_hash, preferences) VALUES ('u', 'x', '{"spamAiMode":"move"}') RETURNING id`);
-    [account] = await db(`INSERT INTO email_accounts (user_id, name, email_address, antispam_enabled, folder_mappings)
-      VALUES ($1, 'a', 'me@example.org', true, '{"spam":"Junk"}') RETURNING id`, [user.id]);
+    [account] = await db(`INSERT INTO email_accounts (user_id, name, email_address, antispam_enabled, spam_ai_enabled, folder_mappings)
+      VALUES ($1, 'a', 'me@example.org', true, true, '{"spam":"Junk"}') RETURNING id`, [user.id]);
     await db("INSERT INTO folders (account_id, path, name) VALUES ($1, 'Junk', 'Junk')", [account.id]);
     facade.moveMessage.mockReset().mockImplementation(async (_a, u) => u + 1000);
     asked.length = 0;
@@ -185,6 +185,7 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
     ['the mode is off', `UPDATE users SET preferences = '{}'`],
     ['AI is switched off for the user', 'UPDATE users SET ai_enabled = false'],
     ['antispam is off for the account', 'UPDATE email_accounts SET antispam_enabled = false'],
+    ['the AI check is off for the account', 'UPDATE email_accounts SET spam_ai_enabled = false'],
   ])('sends nothing when %s', async (_n, sql) => {
     await db(sql);
     await arrive();
@@ -203,6 +204,7 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
     ['the mode is switched off', `UPDATE users SET preferences = '{}'`],
     ['AI is switched off for the user', 'UPDATE users SET ai_enabled = false'],
     ['antispam is switched off for the account', 'UPDATE email_accounts SET antispam_enabled = false'],
+    ['the AI check is switched off for the account', 'UPDATE email_accounts SET spam_ai_enabled = false'],
   ])('discards the answer when %s while the model thinks', async (_n, sql) => {
     const id = await arrive();
     const before = await read(id);

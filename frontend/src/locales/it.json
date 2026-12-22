@@ -1281,6 +1281,8 @@
       "antispamSection": "Antispam",
       "antispamEnabled": "Abilita antispam per questo account",
       "antispamEnabledDesc": "I nuovi messaggi vengono classificati automaticamente; lo spam ad alta confidenza viene spostato nella cartella Junk.",
+      "spamAiEnabled": "Controlla la posta di questo account con l'IA",
+      "spamAiEnabledDesc": "Un modello linguistico legge i messaggi che le regole non riescono a risolvere. Cosa può fare si imposta in Impostazioni → Antispam.",
       "trustedAuthservLabel": "ID Authentication-Results attendibile",
       "trustedAuthservPlaceholder": "mx.example.com",
       "trustedAuthservDesc": "Sono considerati attendibili solo gli header Authentication-Results scritti da questo ID. Lascia vuoto per ignorarli tutti: un header non attendibile può dichiarare qualsiasi risultato, anche un pass.",
@@ -2283,6 +2285,7 @@
         "tag": "Segnala i messaggi sospetti e lasciali nella posta in arrivo",
         "move": "Segnalali e sposta i casi chiari nella cartella spam"
       },
+      "noAccount": "Il controllo non è ancora attivo per nessun account. Attivalo nelle impostazioni dell'account.",
       "noServer": "Nessun server IA è ancora configurato, quindi non viene controllato nulla.",
       "waiting": "{{n}} messaggi in attesa di controllo",
       "serverHelp": "Per tutti gli utenti. Va bene qualsiasi server compatibile con OpenAI, come Ollama. Il testo della posta in arrivo viene inviato a questo indirizzo. Un server nella tua rete richiede di consentire gli host privati in Sicurezza.",

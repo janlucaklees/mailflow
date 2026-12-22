@@ -52,7 +52,7 @@ export function decodeNamedEntity(_, name) {
 // several closing tags near the start so prose that merely mentions an
 // attribute-less tag ("use the <b> element") is not misrouted. Only the head is
 // scanned to keep this cheap on large messages.
-function looksLikeHtml(text) {
+export function looksLikeHtml(text) {
   const head = text.slice(0, 2048);
   if (/^\s*<(?:!doctype|html|head|body)[\s>]/i.test(head)) return true;
   if (/<[a-z][a-z0-9]*\s[^>]*=[^>]*>/i.test(head)) return true;

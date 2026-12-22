@@ -1,6 +1,7 @@
 // The 'spam' task of the mail AI queue: messages the rules left open are put to the model.
 //
-// Off unless the user turns it on (users.preferences.spamAiMode):
+// Off unless it is turned on for the account (email_accounts.spam_ai_enabled) and the user has picked
+// what it may do (users.preferences.spamAiMode):
 //   'tag'  — a message the model calls spam gets the badge and stays in the inbox
 //   'move' — one it is sure about, with something else speaking against it too, is moved as well
 
@@ -16,13 +17,13 @@ import { resolveSpamFolder } from '../utils/mailUtils.js';
 
 async function loadSettings(accountId) {
   const { rows } = await query(
-    `SELECT a.antispam_enabled, a.folder_mappings, a.trusted_authserv_id, a.email_address AS account_email,
+    `SELECT a.antispam_enabled, a.spam_ai_enabled, a.folder_mappings, a.trusted_authserv_id, a.email_address AS account_email,
             u.id AS owner_id, u.ai_enabled, u.preferences->>'spamEnabled' AS master, u.preferences->>'spamAiMode' AS mode
      FROM email_accounts a JOIN users u ON u.id = a.user_id WHERE a.id = $1`,
     [accountId],
   );
   const row = rows[0];
-  if (!row || !row.antispam_enabled || row.master === 'false' || row.ai_enabled !== true) return null;
+  if (!row || !row.antispam_enabled || !row.spam_ai_enabled || row.master === 'false' || row.ai_enabled !== true) return null;
   return row.mode === 'tag' || row.mode === 'move' ? row : null;
 }
 
