@@ -230,7 +230,7 @@ router.post('/sender-category', async (req, res) => {
     // rather than LIKE, so a "_" or "%" in an address is not a wildcard. A domain leaves alone the
     // senders that have their own rule, as it does for new mail (see the priorities above).
     const updated = await query(
-      `UPDATE messages m SET category = $1
+      `UPDATE messages m SET category = $1, category_source = 'user'
        FROM email_accounts a
        WHERE m.account_id = a.id AND a.user_id = $2
          AND lower(m.folder) = 'inbox' AND m.is_deleted = false

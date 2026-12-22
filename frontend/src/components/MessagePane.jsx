@@ -1288,7 +1288,7 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
     try {
       const result = await api.categories.aiClassify(message.id);
       if (result.category) {
-        updateMessage(message.id, { category: result.category === 'primary' ? null : result.category });
+        updateMessage(message.id, { category: result.category });
         // Refresh category counts since this message may have moved tabs.
         const acct = accounts.find(a => a.id === message.account_id);
         if (acct) {
