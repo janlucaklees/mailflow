@@ -78,12 +78,12 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
   });
 
   const arrive = async (over = {}, headers = {}) => {
-    const row = { from_name: 'Muster GmbH', from_email: 'x@foo.example', subject: 'Ihr Vertrag', attachments: '[]', folder: 'INBOX', ...over };
+    const row = { from_name: 'Muster GmbH', from_email: 'x@foo.example', subject: 'Ihr Vertrag', attachments: '[]', folder: 'INBOX', is_read: false, ...over };
     uid += 1;
     const [{ id }] = await db(
-      `INSERT INTO messages (account_id, uid, folder, message_id, subject, from_name, from_email, attachments, date)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW()) RETURNING id`,
-      [account.id, uid, row.folder, `<${uid}@x>`, row.subject, row.from_name, row.from_email, row.attachments]);
+      `INSERT INTO messages (account_id, uid, folder, message_id, subject, from_name, from_email, attachments, is_read, date)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW()) RETURNING id`,
+      [account.id, uid, row.folder, `<${uid}@x>`, row.subject, row.from_name, row.from_email, row.attachments, row.is_read]);
     const result = await classifyAndTagMessage(id, { headers, imap: facade });
     await queueSpamAiCheck(id, result);
     return id;
@@ -271,6 +271,10 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
     expect((await read(await arrive({ ...spam, folder: 'Archive' }))).folder).toBe('Archive');
     await db(`UPDATE users SET preferences = '{"spamAiMode":"tag"}'`);
     expect(await read(await arrive(spam))).toMatchObject({ folder: 'INBOX', spam_verdict: 'spam' });
+  });
+
+  it('does not move a message that arrives already read, however certain the rule', async () => {
+    expect(await read(await arrive({ ...HTML_INVOICE, is_read: true }))).toMatchObject({ folder: 'INBOX', spam_verdict: 'spam' });
   });
 
   it('does not move a message the second look finds opened', async () => {

@@ -86,7 +86,7 @@ async function moveToSpam(row, settings, imapManager) {
       const account = (await query('SELECT * FROM email_accounts WHERE id = $1', [row.account_id])).rows[0];
       if (spamFolder && account) {
         moved = await autoMove({ ...row, owner_id: settings.owner_id, account_email: settings.account_email },
-          spamFolder, imapManager.spamMoveFacade(account), row.id, { unreadOnly: true });
+          spamFolder, imapManager.spamMoveFacade(account), row.id);
       }
     }
   } catch (err) {

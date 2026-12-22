@@ -271,8 +271,7 @@ export async function classifyAndTagMessage(messageId, opts = {}) {
   // Nothing written: this result is out of date, so nothing is moved for it either.
   if (shouldMove && opts.imap && written?.rowCount !== 0) {
     try {
-      // Opening a message fetches its body, and so the second look. It does not vanish while read.
-      moved = await autoMove(row, spamFolder, opts.imap, messageId, { unreadOnly: Boolean(opts.recheck) });
+      moved = await autoMove(row, spamFolder, opts.imap, messageId);
     } catch (err) {
       console.warn(`spam auto-move failed for message ${messageId}:`, err.message);
     }
@@ -295,20 +294,20 @@ export async function classifyAndTagMessage(messageId, opts = {}) {
 
 /**
  * Move one message to the spam folder. Resolves false, having changed nothing, when the message
- * is no longer the one that was judged.
+ * is no longer the one that was judged, or somebody has opened it: it does not vanish from under them.
  */
-async function autoMove(row, spamFolder, imap, messageId, opts = {}) {
-  const move = () => moveIfUnchanged(row, spamFolder, imap, messageId, opts);
+async function autoMove(row, spamFolder, imap, messageId) {
+  const move = () => moveIfUnchanged(row, spamFolder, imap, messageId);
   return imap.oneMoveAtATime ? imap.oneMoveAtATime(move) : move();
 }
 
-async function moveIfUnchanged(row, spamFolder, imap, messageId, { unreadOnly = false }) {
+async function moveIfUnchanged(row, spamFolder, imap, messageId) {
   // Moves wait for each other. Meanwhile the user, a rule or another look at the same message may
   // have moved or judged it.
   const current = await query(
     `SELECT 1 FROM messages WHERE id = $1 AND folder = $2 AND uid = $3 AND is_deleted = false
-       AND spam_user_override IS NULL AND spam_verdict = 'spam' AND NOT ($4::boolean AND is_read)`,
-    [messageId, row.folder, row.uid, unreadOnly],
+       AND spam_user_override IS NULL AND spam_verdict = 'spam' AND is_read = false`,
+    [messageId, row.folder, row.uid],
   );
   if (!current.rows.length) return false;
   imap._guardMoveUid?.(row.account_id, row.folder, row.uid);
