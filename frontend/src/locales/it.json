@@ -1285,8 +1285,8 @@
       "antispamSection": "Antispam",
       "antispamEnabled": "Abilita antispam per questo account",
       "antispamEnabledDesc": "I nuovi messaggi vengono classificati automaticamente; lo spam ad alta confidenza viene spostato nella cartella Junk.",
-      "spamAiEnabled": "Controlla la posta di questo account con l'IA",
-      "spamAiEnabledDesc": "Un modello linguistico legge i messaggi che le regole non riescono a risolvere. Cosa può fare si imposta in Impostazioni → Antispam.",
+      "advancedSpamEnabled": "Filtro antispam avanzato",
+      "advancedSpamEnabledDesc": "Controlla la nuova posta con l'IA, ad esempio fatture inviate come file HTML, mittenti falsi e link ingannevoli. Lo spam va nella cartella spam, i casi incerti vengono segnalati nella posta in arrivo. Disattivato: funziona solo il filtro di base, senza IA.",
       "trustedAuthservLabel": "ID Authentication-Results attendibile",
       "trustedAuthservPlaceholder": "mx.example.com",
       "trustedAuthservDesc": "Sono considerati attendibili solo gli header Authentication-Results scritti da questo ID. Lascia vuoto per ignorarli tutti: un header non attendibile può dichiarare qualsiasi risultato, anche un pass.",
@@ -2285,14 +2285,9 @@
     "nothingInConversation": "Nessun messaggio da segnalare come spam in questa conversazione",
     "ai": {
       "title": "Controllo con IA",
-      "help": "I messaggi che le regole non riescono a risolvere vengono letti da un modello decisionale sul tuo server, che indica la probabilità che siano spam.",
-      "mode": {
-        "off": "Disattivato",
-        "tag": "Segnala i messaggi sospetti e lasciali nella posta in arrivo",
-        "move": "Sposta lo spam nella cartella spam e segnala i casi incerti nella posta in arrivo"
-      },
-      "noAccount": "Il controllo non è ancora attivo per nessun account. Attivalo nelle impostazioni dell'account.",
-      "noServer": "Nessun server IA è ancora configurato, quindi non viene controllato nulla.",
+      "help": "La nuova posta in arrivo viene letta da un modello decisionale sul tuo server, che indica la probabilità che sia spam.",
+      "noAccount": "Il filtro antispam avanzato non è ancora attivo per nessun account. Attivalo nelle impostazioni dell'account.",
+      "noServer": "Nessun server IA è ancora configurato. Senza, il filtro antispam avanzato non controlla nulla.",
       "waiting": "{{n}} messaggi in attesa di controllo",
       "serverHelp": "Per tutti gli utenti. Va bene qualsiasi server con un modello decisionale su /v1/systemone, come llama.cpp o Ollama; un modello di chat non va bene. Il testo della posta in arrivo viene inviato a questo indirizzo. Un server nella tua rete richiede di consentire gli host privati in Sicurezza.",
       "baseUrl": "Indirizzo del server",

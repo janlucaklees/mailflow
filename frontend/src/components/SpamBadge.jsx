@@ -5,12 +5,13 @@ import { useStore } from '../store/index.js';
 // the user) flagged it as spam. Clicking opens the explain modal.
 // Hidden when the user manually overrode the verdict (spam_user_override) —
 // that's the user's own intent, not auto-classification.
-// A message in the inbox that may or may not be spam carries a warning instead.
+// A message in the inbox that may or may not be spam carries a warning instead, with the advanced filter.
 
 export default function SpamBadge({ message, onClick }) {
   const { t } = useTranslation();
-  const inbox = useStore(s => s.accounts?.find(a => a.id === message?.account_id)?.folder_mappings?.inbox) || 'INBOX';
-  const unsure = message?.spam_verdict === 'unsure' && message.folder === inbox;
+  const account = useStore(s => s.accounts?.find(a => a.id === message?.account_id));
+  const inbox = account?.folder_mappings?.inbox || 'INBOX';
+  const unsure = !!account?.advanced_spam_enabled && message?.spam_verdict === 'unsure' && message.folder === inbox;
   const isAuto = (unsure || message?.spam_verdict === 'spam') && !message?.spam_user_override;
   if (!isAuto) return null;
 

@@ -62,6 +62,7 @@ function Slider({ value, min, max, step = 0.01, onChange }) {
 export default function SpamSettings() {
   const { t } = useTranslation();
   const addNotification = useStore(s => s.addNotification);
+  const basicAccount = useStore(s => s.accounts.some(a => a.antispam_enabled && !a.advanced_spam_enabled));
   const [status, setStatus] = useState(null);
   const [thresholds, setThresholds] = useState(null);
   const [decay, setDecay] = useState(90);
@@ -193,7 +194,7 @@ export default function SpamSettings() {
         </div>
       </Row>
 
-      <SpamAiSettings mode={status.aiMode} onModeSaved={aiMode => setStatus({ ...status, aiMode })} />
+      <SpamAiSettings />
 
       {/* Thresholds */}
       <div style={{ borderTop: '1px solid var(--border-subtle)', marginTop: 8 }}>
@@ -204,8 +205,8 @@ export default function SpamSettings() {
               <Slider min={0.5} max={0.99} value={thresholds.spamThreshold}
                 onChange={v => setThresholds({ ...thresholds, spamThreshold: v })} />
             </div>
-            {/* When all spam is moved, there is no second threshold to pass. */}
-            {status.aiMode !== 'move' && (
+            {/* The advanced filter moves all spam, so there is no second threshold to pass. */}
+            {basicAccount && (
               <div>
                 <div style={{ fontSize: 13, marginBottom: 2 }}>{t('spam.autoMoveThreshold')}</div>
                 <Slider min={0.7} max={0.99} value={thresholds.autoMoveThreshold}

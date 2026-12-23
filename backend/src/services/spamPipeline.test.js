@@ -105,7 +105,7 @@ describe('classifyAndTagMessage — gate rules', () => {
 });
 
 describe('classifyAndTagMessage — scenario: fresh install (0 records)', () => {
-  it('tags with the rules verdict but NEVER auto-moves before 50 records', async () => {
+  it('tags with the rules verdict but never moves before 50 records', async () => {
     getModelForUser.mockResolvedValue(null); // no model → rules-only
     query.mockResolvedValueOnce({
       rows: [messageRow({

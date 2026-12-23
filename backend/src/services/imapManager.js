@@ -2884,7 +2884,8 @@ async function fetchArrivals(client, toFolder, uidNext) {
 // would then reach (#665). So the message is FETCHed before the move and found among the
 // destination's arrivals afterwards, on the same session (pairMovedCopies).
 // With expectRow, a row of the messages table, resolves false, having moved nothing, when the uid no
-// longer holds that row's message (see isRowsMessage).
+// longer holds that row's message (see isRowsMessage) or somebody has read it: only the spam filter
+// passes it, and what it moves must not vanish from under a reader.
 async function moveOneUid(client, uid, fromFolder, toFolder, { expectRow } = {}) {
   const follow = !client.capabilities?.has('UIDPLUS');
   let result;
@@ -2893,10 +2894,10 @@ async function moveOneUid(client, uid, fromFolder, toFolder, { expectRow } = {})
   const lock = await client.getMailboxLock(fromFolder);
   try {
     if (expectRow) {
-      const copies = await fetchCopies(client, String(uid), { ...COPY_IDENTITY, internalDate: true });
+      const copies = await fetchCopies(client, String(uid), { ...COPY_IDENTITY, internalDate: true, flags: true });
       if (!copies) throw new Error('the message could not be checked before the move');
       const copy = copies.get(Number(uid));
-      if (!copy || !isRowsMessage(expectRow, copy)) return false;
+      if (!copy || !isRowsMessage(expectRow, copy) || copy.flags?.has('\\Seen')) return false;
     }
     if (follow) {
       uidNext = await uidNextOf(client, toFolder);
@@ -5139,16 +5140,6 @@ export class ImapManager {
     });
   }
 
-  // Second look at a message whose body has just been stored: at insert there was none to read.
-  async recheckSpamWithBody(account, messageId) {
-    if (!account?.antispam_enabled) return;
-    try {
-      await classifyAndTagMessage(messageId, { recheck: true, imap: this.spamMoveFacade(account) });
-    } catch (err) {
-      console.warn(`spam recheck failed (msg ${messageId}):`, err.message);
-    }
-  }
-
   // What the spam pipeline may do to the mailbox: move one message to the spam folder.
   spamMoveFacade(account) {
     return {
@@ -7280,10 +7271,7 @@ export class ImapManager {
           'SELECT id FROM messages WHERE id = $1 AND (body_html IS NOT NULL OR body_text IS NOT NULL)',
           [msg.id]
         );
-        if (existing.rows.length) {
-          await this.recheckSpamWithBody(account, msg.id);
-          continue;
-        }
+        if (existing.rows.length) continue;
 
         const { html, text, attachments, cidsComplete } = await this.fetchMessageBody(
           account, msg.uid, msg.folder || 'INBOX', { background: true }
@@ -7299,7 +7287,6 @@ export class ImapManager {
             // Marked when fetched completely, so it is not fetched again for its images (utils/cidRefs.js).
             [sanitizeStr(settleCids(safeHtml, cidsComplete)), sanitizeStr(text), JSON.stringify(attachments || []), msg.id, sanitizeStr(snip)]
           );
-          await this.recheckSpamWithBody(account, msg.id);
         }
       } catch (err) {
         console.warn(`Body prefetch failed for uid ${msg.uid}:`, err.message);

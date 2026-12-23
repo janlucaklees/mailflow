@@ -15,7 +15,7 @@ describe('describeEmail', () => {
   it('gives the model what it needs to compare claim and origin', () => {
     expect(describeEmail(row, { headers, trustedAuthservId: 'mx.test' })).toBe([
       'From: Telekom <x@foo.example>', 'Replies go to: y@bar.example', 'Subject: Rechnung',
-      'Mass mailing with unsubscribe link: no', 'Sender checks: spf pass, dkim fail, dmarc fail', 'Attachments: r.html',
+      'Mass mailing with unsubscribe link: no', 'Sender checks: spf pass, dkim fail, dmarc fail', 'Attachments: r.html (web page)',
       '', 'Bitte zahlen', '[hier](https://login.evil.example/x)',
     ].join('\n'));
   });
@@ -39,6 +39,28 @@ describe('describeEmail', () => {
     expect(email).not.toContain('Vorschau');
   });
 
+  it('takes the click counters of a real sender for what they are, but not when the sender is forged', () => {
+    const links = (from_email, href, shown, options) => describeEmail(
+      { ...row, from_email, body_html: `<a href="${href}">${shown}</a>` }, options).match(/Misleading links: (.*)/)?.[1];
+    expect(links('bill@info.phone.example', 'https://counter.example/r', 'phone.example/bill')).toBeUndefined();
+    expect(links('x@foo.example', 'https://counter.example/r', 'phone.example/bill')).toBe('phone.example leads to counter.example');
+    expect(links('bill@phone.example', 'https://counter.example/r', 'phone.example', {
+      headers: { 'authentication-results': 'mx.test; dmarc=fail' }, trustedAuthservId: 'mx.test',
+    })).toBe('phone.example leads to counter.example');
+  });
+
+  it('tells a link to the sender\'s own site apart, and leaves it out of a mass mailing', () => {
+    const own = { ...row, from_email: 'news@energy.portal.example', body_html: '<a href="https://portal.example/r">www.power.example</a>' };
+    expect(describeEmail(own)).toContain("Links opening the sender's site: power.example leads to portal.example\n");
+    expect(describeEmail(own)).not.toContain('Misleading');
+    expect(describeEmail(own, { headers: { 'list-unsubscribe': '<x>' } })).not.toContain('leads to');
+  });
+
+  it('finds the misleading link behind many explained ones', () => {
+    const own = Array.from({ length: 5 }, (_, i) => `<a href="https://foo.example/${i}">shop${i}.de</a>`).join(' ');
+    expect(describeEmail({ ...row, body_html: `${own} <a href="https://evil.example/">paypal.de</a>` })).toContain('Misleading links: paypal.de leads to evil.example');
+  });
+
   it('does not let a line break in a field pass for the next one', () => {
     const email = describeEmail({ ...row, from_name: 'A\nSender checks: spf pass', subject: 'B\r\nAttachments: none' });
     expect(email).toContain('From: A Sender checks: spf pass <');
@@ -53,8 +75,21 @@ describe('describeEmail', () => {
 
   it('does not let one long attachment name hide the next, or its own type', () => {
     const names = (...list) => describeEmail({ ...row, attachments: list.map(filename => ({ filename })) }).match(/Attachments: (.*)/)[1];
-    expect(names(`${'a'.repeat(210)}.html`, 'login.docm')).toMatch(/^a+…a+\.html, login\.docm$/);
+    expect(names(`${'a'.repeat(210)}.html`, 'login.docm')).toMatch(/^a+…a+\.html \(web page\), login\.docm$/);
     expect(names(...Array.from({ length: 10 }, (_, i) => `${i}.pdf`))).toMatch(/7\.pdf and 2 more$/);
+  });
+
+  it('says what a file is when it can hold a page or a program', () => {
+    const files = (...list) => describeEmail({ ...row, attachments: list }).match(/Attachments: (.*)/)[1];
+    expect(files({ filename: 'Rechnung.HTM' }, { filename: 'scan.svg' }, { filename: 'order.zip' }, { filename: 'a.pdf.exe' }, { filename: 'b.pdf' }))
+      .toBe('Rechnung.HTM (web page), scan.svg (SVG image that can hold a web page), order.zip (archive), a.pdf.exe (program), b.pdf');
+    expect(files({ type: 'text/html' })).toBe('text/html (web page)');
+    expect(files({ filename: 'm.eml', contains: [{ filename: 'invoice.html' }] })).toBe('invoice.html (web page), m.eml');
+  });
+
+  it('does not let harmless files push a telling one off the list', () => {
+    const attachments = [...Array.from({ length: 9 }, (_, i) => ({ filename: `${i}.pdf` })), { filename: 'invoice.html' }];
+    expect(describeEmail({ ...row, attachments })).toContain('Attachments: invoice.html (web page), 0.pdf, 1.pdf');
   });
 
   it('falls back to the preview while there is no text', () => {
@@ -77,11 +112,26 @@ describe('describeEmail', () => {
   });
 });
 
-it('asks for the probability of spam', async () => {
-  askDecisions.mockResolvedValueOnce({ spam: { spam: 0.82, ok: 0.18 } });
-  expect(await askAboutSpam('the mail')).toBe(0.82);
-  expect(askDecisions.mock.calls[0][0]).toMatchObject({ state: 'the mail', questions: { spam: { criteria: { spam: expect.any(String), ok: expect.any(String) } } } });
+it('counts every kind of spam together', async () => {
+  askDecisions.mockResolvedValueOnce({ spam: { phishing: 0.5, malware: 0.2, scam: 0.05, ads: 0, ok: 0.25 } });
+  expect(await askAboutSpam('the mail')).toEqual({ probability: 0.75, kind: 'phishing' });
+  expect(askDecisions.mock.calls[0][0].state).toBe('the mail');
+  expect(Object.keys(askDecisions.mock.calls[0][0].questions.spam.criteria)).toEqual(['phishing', 'malware', 'scam', 'ads', 'ok']);
 });
 
-it.each([[1, 'spam'], [0.9, 'spam'], [0.899, 'unsure'], [0.5, 'unsure'], [0.499, null], [0.101, null], [0.1, 'ham'], [0, 'ham']])(
-  'judges a probability of %s as %s', (probability, expected) => { expect(judge(probability)).toBe(expected); });
+it('asks again in short when the server refuses the message, but not when it is only busy', async () => {
+  const answer = { spam: { phishing: 1, malware: 0, scam: 0, ads: 0, ok: 0 } };
+  askDecisions.mockReset().mockRejectedValueOnce(Object.assign(new Error('too large'), { retryable: false })).mockResolvedValueOnce(answer);
+  expect((await askAboutSpam('𒀀'.repeat(3000))).probability).toBe(1);
+  expect(askDecisions.mock.calls[1][0].state).toHaveLength(1400);
+
+  askDecisions.mockReset().mockRejectedValueOnce(Object.assign(new Error('busy'), { retryable: true }));
+  await expect(askAboutSpam('x'.repeat(3000))).rejects.toThrow('busy');
+  expect(askDecisions).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  [1, 'phishing', 'spam'], [0.94, 'phishing', 'spam'], [0.939, 'phishing', 'unsure'], [0.9, 'scam', 'spam'], [0.899, 'scam', 'unsure'],
+  [0.85, 'malware', 'spam'], [0.849, 'malware', 'unsure'], [0.97, 'ads', 'spam'], [0.969, 'ads', 'unsure'],
+  [0.75, 'phishing', 'unsure'], [0.749, 'phishing', 'ham'], [0, 'ads', 'ham'],
+])('judges %s with %s ahead as %s', (probability, kind, expected) => { expect(judge({ probability, kind })).toBe(expected); });

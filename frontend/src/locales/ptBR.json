@@ -1285,8 +1285,8 @@
       "antispamSection": "Antispam",
       "antispamEnabled": "Ativar antispam para esta conta",
       "antispamEnabledDesc": "As mensagens recebidas são classificadas automaticamente; spam com alta confiança é movido para a pasta Lixo eletrônico.",
-      "spamAiEnabled": "Verificar os e-mails desta conta com IA",
-      "spamAiEnabledDesc": "Um modelo de linguagem lê as mensagens que as regras não conseguem resolver. O que ele pode fazer é definido em Configurações → Antispam.",
+      "advancedSpamEnabled": "Filtro de spam avançado",
+      "advancedSpamEnabledDesc": "Verifica novos e-mails com IA, como faturas enviadas em arquivo HTML, remetentes falsos e links enganosos. O spam vai para a pasta de spam e os casos incertos são marcados na caixa de entrada. Desativado: só o filtro básico funciona, sem IA.",
       "trustedAuthservLabel": "ID confiável de Authentication-Results",
       "trustedAuthservPlaceholder": "mx.exemplo.com",
       "trustedAuthservDesc": "Apenas cabeçalhos Authentication-Results escritos por este ID são confiáveis. Deixe vazio para ignorar todos — um cabeçalho não confiável pode alegar qualquer resultado, inclusive aprovação.",
@@ -2285,14 +2285,9 @@
     "nothingInConversation": "Nada para marcar como spam nesta conversa",
     "ai": {
       "title": "Verificação por IA",
-      "help": "As mensagens que as regras não conseguem resolver são lidas por um modelo de decisão no seu próprio servidor, que informa a probabilidade de serem spam.",
-      "mode": {
-        "off": "Desativada",
-        "tag": "Marcar o que é suspeito e deixar na caixa de entrada",
-        "move": "Mover spam para a pasta de spam e marcar os casos incertos na caixa de entrada"
-      },
-      "noAccount": "A verificação ainda não está ativada em nenhuma conta. Ative-a nas configurações da conta.",
-      "noServer": "Nenhum servidor de IA foi configurado ainda, então nada é verificado.",
+      "help": "As novas mensagens da caixa de entrada são lidas por um modelo de decisão no seu próprio servidor, que informa a probabilidade de serem spam.",
+      "noAccount": "O filtro de spam avançado ainda não está ativado em nenhuma conta. Ative-o nas configurações da conta.",
+      "noServer": "Nenhum servidor de IA foi configurado ainda. Sem ele, o filtro de spam avançado não verifica nada.",
       "waiting": "{{n}} mensagens aguardam verificação",
       "serverHelp": "Para todos os usuários. Funciona qualquer servidor com um modelo de decisão em /v1/systemone, como llama.cpp ou Ollama; um modelo de chat não funciona. O texto dos e-mails recebidos é enviado a este endereço. Um servidor na sua rede exige permitir hosts privados em Segurança.",
       "baseUrl": "Endereço do servidor",

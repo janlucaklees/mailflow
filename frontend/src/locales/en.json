@@ -1285,8 +1285,8 @@
       "antispamSection": "Antispam",
       "antispamEnabled": "Enable antispam for this account",
       "antispamEnabledDesc": "Incoming messages are classified automatically; high-confidence spam is moved to the Junk folder.",
-      "spamAiEnabled": "Check this account's mail with AI",
-      "spamAiEnabledDesc": "A language model reads the messages the rules cannot settle. What it may do is set under Settings → Antispam.",
+      "advancedSpamEnabled": "Advanced spam filter",
+      "advancedSpamEnabledDesc": "Checks new mail with AI, for example for invoices sent as an HTML file, false senders and misleading links. Spam goes to the spam folder, uncertain mail is marked in the inbox. Off: only the basic filter runs, without AI.",
       "trustedAuthservLabel": "Trusted Authentication-Results ID",
       "trustedAuthservPlaceholder": "mx.example.com",
       "trustedAuthservDesc": "Only Authentication-Results headers written by this ID are trusted. Leave empty to ignore them all — an untrusted header can claim any result, including a pass.",
@@ -2285,14 +2285,9 @@
     "nothingInConversation": "Nothing to mark as spam in this conversation",
     "ai": {
       "title": "AI check",
-      "help": "Messages the rules cannot settle are read by a decision model on your own server. It gives the probability that a message is spam.",
-      "mode": {
-        "off": "Off",
-        "tag": "Mark suspected spam, leave it in the inbox",
-        "move": "Move spam to the spam folder, mark uncertain cases in the inbox"
-      },
-      "noAccount": "The check is not turned on for any account yet. Turn it on in the account's settings.",
-      "noServer": "No AI server is set up yet, so nothing is checked.",
+      "help": "New inbox mail is read by a decision model on your own server. It gives the probability that a message is spam.",
+      "noAccount": "The advanced spam filter is not turned on for any account yet. Turn it on in the account's settings.",
+      "noServer": "No AI server is set up yet. Without one, the advanced spam filter checks nothing.",
       "waiting": "{{n}} messages are waiting to be checked",
       "serverHelp": "For all users. Any server with a decision model behind /v1/systemone works, such as llama.cpp or Ollama; a chat model does not. The text of incoming mail is sent to this address. A server in your own network needs private hosts allowed under Security.",
       "baseUrl": "Server address",

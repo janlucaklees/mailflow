@@ -726,10 +726,6 @@ const DYNAMIC_KEYS = new Set([
   'spam.method.blended',
   'spam.method.ai',
   'spam.method.claims',
-  // t(`spam.ai.mode.${value}`)
-  'spam.ai.mode.off',
-  'spam.ai.mode.tag',
-  'spam.ai.mode.move',
   // Attachment risk badges (MessagePane): t(`message.attachmentRisk.${risk.level}`),
   // where the level comes from classifyAttachmentRisk.
   'message.attachmentRisk.block', 'message.attachmentRisk.warn', 'message.attachmentRisk.notice',

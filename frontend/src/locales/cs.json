@@ -1219,14 +1219,9 @@
     "nothingInConversation": "V této konverzaci není nic k označení jako spam",
     "ai": {
       "title": "Kontrola pomocí AI",
-      "help": "Zprávy, které pravidla nerozhodnou, čte rozhodovací model na vašem vlastním serveru. Udává pravděpodobnost, že jde o spam.",
-      "mode": {
-        "off": "Vypnuto",
-        "tag": "Označit podezřelé a nechat v doručené poště",
-        "move": "Přesouvat spam do složky spamu, nejisté případy označit v doručené poště"
-      },
-      "noAccount": "Kontrola zatím není zapnuta u žádného účtu. Zapnete ji v nastavení účtu.",
-      "noServer": "Zatím není nastaven žádný server AI, proto se nic nekontroluje.",
+      "help": "Novou příchozí poštu čte rozhodovací model na vašem vlastním serveru. Udává pravděpodobnost, že jde o spam.",
+      "noAccount": "Pokročilý filtr spamu zatím není zapnut u žádného účtu. Zapnete ho v nastavení účtu.",
+      "noServer": "Zatím není nastaven žádný server AI. Bez něj pokročilý filtr spamu nic nekontroluje.",
       "waiting": "Na kontrolu čeká zpráv: {{n}}",
       "serverHelp": "Pro všechny uživatele. Funguje každý server s rozhodovacím modelem na /v1/systemone, například llama.cpp nebo Ollama; chatovací model nefunguje. Text příchozí pošty se odesílá na tuto adresu. Server ve vlastní síti vyžaduje povolit soukromé hostitele v části Zabezpečení.",
       "baseUrl": "Adresa serveru",
@@ -1502,8 +1497,8 @@
       "antispamSection": "Antispam",
       "antispamEnabled": "Zapnout antispam pro tento účet",
       "antispamEnabledDesc": "Příchozí zprávy se klasifikují automaticky; spam s vysokou jistotou se přesune do složky Junk.",
-      "spamAiEnabled": "Kontrolovat poštu tohoto účtu pomocí AI",
-      "spamAiEnabledDesc": "Zprávy, které pravidla nerozhodnou, přečte jazykový model. Co smí udělat, určíte v Nastavení → Antispam.",
+      "advancedSpamEnabled": "Pokročilý filtr spamu",
+      "advancedSpamEnabledDesc": "Kontroluje novou poštu pomocí AI, například faktury zaslané jako soubor HTML, falešné odesílatele a zavádějící odkazy. Spam se přesune do složky spamu, nejisté zprávy se označí v doručené poště. Vypnuto: běží jen základní filtr, bez AI.",
       "trustedAuthservLabel": "Důvěryhodné ID Authentication-Results",
       "trustedAuthservPlaceholder": "mx.example.com",
       "trustedAuthservDesc": "Důvěryhodné jsou pouze hlavičky Authentication-Results zapsané tímto ID. Ponechte prázdné pro ignorování všech — nedůvěryhodná hlavička může tvrdit jakýkoli výsledek, včetně pass.",
