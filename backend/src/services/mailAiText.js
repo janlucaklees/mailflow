@@ -345,12 +345,16 @@ function differs(plain, html) {
  *   text: string,                 what the reader sees, links as [text](target)
  *   hiddenText: {words, start}|null,
  *   otherTextPart: {words, start}|null,  the text part, when it does not match the HTML part
- *   linkMismatches: Array<{shown, target}>,  link texts that show another domain than they open
+ *   linkMismatches: Array<{shown, target}>,  link texts that show another domain than they open.
+ *     Not those that show the sender's own domain: real companies count clicks through a service.
+ *     That is no excuse when `forgedSender` says that the address is not to be trusted.
+ *   senderLinks: Array<{shown, target}>,  the same, where the link opens the sender's own domain
  *   linkDomains: string[],
  *   incomplete: boolean,          too long to read to the end
  * }}
  */
-export function readableMail(row, { maxChars = 3000 } = {}) {
+export function readableMail(row, { maxChars = 3000, forgedSender = false } = {}) {
+  const sender = registrableDomain(domainOf(row.from_email));
   const html = String(row.body_html || '');
   const plain = String(row.body_text || '');
   const plainPart = plain ? readPlain(plain.slice(0, MAX_SOURCE_CHARS)) : null;
@@ -364,6 +368,7 @@ export function readableMail(row, { maxChars = 3000 } = {}) {
     ? (looksLikeHtml(plain) ? readHtml(plain.slice(0, MAX_SOURCE_CHARS)).visible : plainPart.visible) : '';
 
   const mismatches = new Map();
+  const senderLinks = new Map();
   const domains = new Set();
   const links = [...main.links.filter(l => l.seen), ...main.links.filter(l => !l.seen), ...(other?.links || [])];
   for (const { href, text, seen } of links) {
@@ -374,13 +379,15 @@ export function readableMail(row, { maxChars = 3000 } = {}) {
     if (!target) continue;
     domains.add(target);
     const shown = seen && !mailto ? shownDomain(text) : null;
-    if (shown && shown !== target) mismatches.set(`${shown} ${target}`, { shown, target });
+    if (!shown || shown === target || (shown === sender && !forgedSender)) continue;
+    (target === sender ? senderLinks : mismatches).set(`${shown} ${target}`, { shown, target });
   }
   return {
     text: headAndTail(main.visible, maxChars),
     hiddenText: excerpt(hidden, HIDDEN_EXCERPT_CHARS),
     otherTextPart: otherText && differs(otherText, `${htmlPart.visible} ${htmlPart.hidden}`) ? excerpt(otherText, PLAIN_EXCERPT_CHARS) : null,
     linkMismatches: [...mismatches.values()].slice(0, MAX_MISMATCHES),
+    senderLinks: [...senderLinks.values()].slice(0, MAX_MISMATCHES),
     linkDomains: [...domains].slice(0, MAX_DOMAINS),
     incomplete: html.length > MAX_SOURCE_CHARS || plain.length > MAX_SOURCE_CHARS,
   };

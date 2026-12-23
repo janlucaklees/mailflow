@@ -39,6 +39,28 @@ describe('describeEmail', () => {
     expect(email).not.toContain('Vorschau');
   });
 
+  it('takes the click counters of a real sender for what they are, but not when the sender is forged', () => {
+    const links = (from_email, href, shown, options) => describeEmail(
+      { ...row, from_email, body_html: `<a href="${href}">${shown}</a>` }, options).match(/Misleading links: (.*)/)?.[1];
+    expect(links('bill@info.phone.example', 'https://counter.example/r', 'phone.example/bill')).toBeUndefined();
+    expect(links('x@foo.example', 'https://counter.example/r', 'phone.example/bill')).toBe('phone.example leads to counter.example');
+    expect(links('bill@phone.example', 'https://counter.example/r', 'phone.example', {
+      headers: { 'authentication-results': 'mx.test; dmarc=fail' }, trustedAuthservId: 'mx.test',
+    })).toBe('phone.example leads to counter.example');
+  });
+
+  it('tells a link to the sender\'s own site apart, and leaves it out of a mass mailing', () => {
+    const own = { ...row, from_email: 'news@energy.portal.example', body_html: '<a href="https://portal.example/r">www.power.example</a>' };
+    expect(describeEmail(own)).toContain("Links opening the sender's site: power.example leads to portal.example\n");
+    expect(describeEmail(own)).not.toContain('Misleading');
+    expect(describeEmail(own, { headers: { 'list-unsubscribe': '<x>' } })).not.toContain('leads to');
+  });
+
+  it('finds the misleading link behind many explained ones', () => {
+    const own = Array.from({ length: 5 }, (_, i) => `<a href="https://foo.example/${i}">shop${i}.de</a>`).join(' ');
+    expect(describeEmail({ ...row, body_html: `${own} <a href="https://evil.example/">paypal.de</a>` })).toContain('Misleading links: paypal.de leads to evil.example');
+  });
+
   it('does not let a line break in a field pass for the next one', () => {
     const email = describeEmail({ ...row, from_name: 'A\nSender checks: spf pass', subject: 'B\r\nAttachments: none' });
     expect(email).toContain('From: A Sender checks: spf pass <');

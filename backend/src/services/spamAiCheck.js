@@ -62,6 +62,9 @@ const bothEnds = (value, max) => {
   return text.length <= max ? text : `${text.slice(0, Math.floor(max / 3))}…${text.slice(1 - Math.ceil(max * 2 / 3))}`;
 };
 
+const describeLinks = (links) => links.slice(0, MAX_LINKS)
+  .map(l => `${bothEnds(l.shown, 40)} leads to ${bothEnds(l.target, 40)}`).join('; ');
+
 /** The email as the model sees it. `row` is a messages row, `headers` what the pipeline kept. */
 export function describeEmail(row, { headers = {}, trustedAuthservId = null } = {}) {
   const from = String(row.from_email || '');
@@ -70,15 +73,19 @@ export function describeEmail(row, { headers = {}, trustedAuthservId = null } = 
   // The telling ones first, so that harmless files cannot push them off the list.
   const attachments = attachmentsWithContained(row.attachments).sort((a, b) => Boolean(fileKind(b)) - Boolean(fileKind(a)));
   const more = attachments.length - MAX_ATTACHMENTS;
-  const mail = readableMail(row, { maxChars: MAX_TEXT_CHARS });
+  const mail = readableMail(row, { maxChars: MAX_TEXT_CHARS, forgedSender: auth?.dmarc === 'fail' });
+  const massMailing = Boolean(headers['list-unsubscribe'] || row.list_unsubscribe);
   const facts = [
     `From: ${start(row.from_name, 80)} <${bothEnds(from, 120)}>`,
     replyTo && replyTo.toLowerCase() !== from.toLowerCase() && `Replies go to: ${bothEnds(replyTo, 120)}`,
     `Subject: ${start(row.subject, 200)}`,
-    `Mass mailing with unsubscribe link: ${headers['list-unsubscribe'] || row.list_unsubscribe ? 'yes' : 'no'}`,
+    `Mass mailing with unsubscribe link: ${massMailing ? 'yes' : 'no'}`,
     auth && `Sender checks: ${['spf', 'dkim', 'dmarc'].map(name => `${name} ${start(auth[name] || 'none', 20)}`).join(', ')}`,
     attachments.length && `Attachments: ${attachments.slice(0, MAX_ATTACHMENTS).map(describeFile).join(', ')}${more > 0 ? ` and ${more} more` : ''}`,
-    mail.linkMismatches.length && `Misleading links: ${mail.linkMismatches.slice(0, MAX_LINKS).map(l => `${bothEnds(l.shown, 40)} leads to ${bothEnds(l.target, 40)}`).join('; ')}`,
+    mail.linkMismatches.length && `Misleading links: ${describeLinks(mail.linkMismatches)}`,
+    // Said in milder words: a platform that writes for a company does this, but a fraud on a domain of
+    // their own as well. In a mass mailing it is only the click counter.
+    mail.senderLinks.length && !massMailing && `Links opening the sender's site: ${describeLinks(mail.senderLinks)}`,
     mail.hiddenText && `Hidden text: ${mail.hiddenText.words} words the reader does not see`,
     mail.otherTextPart && 'The plain text version says something else',
   ];
