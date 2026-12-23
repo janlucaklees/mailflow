@@ -4,7 +4,9 @@
 // at a time, and is often a cloud service. This one is sent mail nobody clicked on, so it has an
 // address of its own and never falls back to the other: with none configured, nothing is sent.
 //
-// Any OpenAI-compatible server works (Ollama, llama.cpp, vLLM, LiteLLM).
+// It has to serve a decision model over /v1/systemone (llama.cpp and Ollama do). Such a model writes
+// no text: it gives every answer it is offered a probability, so "not sure" can be told from "sure".
+// A chat model asked for its own confidence says the same number every time.
 //
 // The server comes from the settings, or from MAIL_AI_BASE_URL, MAIL_AI_MODEL and MAIL_AI_API_KEY
 // while none is saved there. The two are never mixed, so a key only goes to its own server.
@@ -125,7 +127,7 @@ async function post(config, body, fetchFn, timeoutMs) {
   const request = createRequestSignal(undefined, timeoutMs, 'AI request timed out');
   try {
     // A redirect would send the mail to a host nobody checked.
-    const response = await fetchFn(`${config.baseUrl}/chat/completions`, {
+    const response = await fetchFn(`${config.baseUrl}/systemone`, {
       method: 'POST', headers, body: JSON.stringify(body), redirect: 'error', signal: request.signal,
     });
     const text = await readLimited(response, BODY_LIMIT_BYTES);
@@ -138,35 +140,22 @@ async function post(config, body, fetchFn, timeoutMs) {
   }
 }
 
-// Models wrap JSON in a code fence or a sentence when the server ignores response_format.
-function extractJson(content) {
-  const text = String(content || '').replace(/<think>[\s\S]*?<\/think>/g, '');
-  return parseJson(text) || parseJson(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
-}
-
 /**
- * Ask for one JSON object matching `schema`. Throws MailAiError; never returns a partial answer.
+ * Put multiple choice questions about one text to the model.
+ * `questions`: { id: { instructions, criteria: { answer: description } } }
+ * @returns {Promise<Object<string, Object<string, number>>>} per question, the probability of each answer.
+ *   Throws MailAiError; never returns a partial answer.
  */
-export async function completeJson({ name, schema, messages, maxTokens = 400 }, { fetchFn = (...a) => fetch(...a), timeoutMs = TIMEOUT_MS } = {}) {
+export async function askDecisions({ state, questions }, { fetchFn = (...a) => fetch(...a), timeoutMs = TIMEOUT_MS } = {}) {
   const config = await getMailAiConfig();
   if (!config) throw new MailAiError('No AI server is configured', { retryable: true, status: 409 });
   const body = {
     model: config.model,
-    messages,
-    temperature: 0,
-    max_tokens: maxTokens,
-    stream: false,
-    response_format: { type: 'json_schema', json_schema: { name, strict: true, schema } },
-    // Without this a reasoning model can spend the whole token limit before it answers.
-    reasoning_effort: 'none',
+    // Cutting a text to length can split an emoji, and llama.cpp refuses the whole request then.
+    state: state.toWellFormed(),
+    questions: Object.fromEntries(Object.entries(questions).map(([id, q]) => [id, { type: 'choice', ...q }])),
   };
-  let result = await post(config, body, fetchFn, timeoutMs);
-  if (result.status === 400) {
-    // Not every server or model knows the last field. An answer about the message itself, such
-    // as "too long", simply comes back again.
-    delete body.reasoning_effort;
-    result = await post(config, body, fetchFn, timeoutMs);
-  }
+  const result = await post(config, body, fetchFn, timeoutMs);
   if (!result.ok) {
     const error = parseJson(result.text)?.error;
     const message = String(typeof error === 'string' ? error : error?.message || result.text);
@@ -176,7 +165,13 @@ export async function completeJson({ name, schema, messages, maxTokens = 400 }, 
     throw new MailAiError(`The AI server answered ${result.status}${detail ? `: ${detail}` : ''}`,
       { retryable: ![400, 413, 422].includes(result.status) });
   }
-  const answer = extractJson(parseJson(result.text)?.choices?.[0]?.message?.content);
-  if (!answer) throw new MailAiError('The AI server did not return usable JSON');
-  return answer;
+  const answers = parseJson(result.text)?.answers;
+  return Object.fromEntries(Object.entries(questions).map(([id, { criteria }]) => {
+    const probabilities = answers?.[id]?.probabilities;
+    const isProbability = (p) => typeof p === 'number' && p >= 0 && p <= 1;
+    if (!Object.keys(criteria).every(answer => isProbability(probabilities?.[answer]))) {
+      throw new MailAiError('The AI server did not return usable probabilities');
+    }
+    return [id, probabilities];
+  }));
 }

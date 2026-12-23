@@ -55,7 +55,7 @@ If you contribute code, please read the [Contributor License Agreement](CLA.md).
 - **Block list** — automatically move mail from blocked senders to trash before inbox rules run
 - **Server filters (Sieve)**: view, edit, check, activate, rename and delete the Sieve scripts on your mail server over ManageSieve, for IMAP servers that offer it (Dovecot, Stalwart and others); they run on the server even when MailFlow is closed. See [Server filters](#server-filters-sieve)
 - **Spam reporting and filtering** — mark messages as spam or not spam from the context menu, toolbar, or bulk actions; each report trains a per-user spam filter that can check new mail automatically (Settings → Antispam, turned on per account)
-- **AI spam check** — opt-in: messages the spam filter cannot settle are read by a language model on an OpenAI-compatible server of your choice, such as Ollama, which compares who a message claims to be from with where it came from (Settings → Antispam, turned on per account)
+- **AI spam check** — opt-in: messages the spam filter cannot settle are read by a decision model on a server of your choice, such as llama.cpp or Ollama, which gives the probability that they are spam: likely spam is moved or marked, doubtful mail gets a warning (Settings → Antispam, turned on per account)
 - **Snooze** — snooze messages until a chosen time, up to a year ahead; they come back unread to the folder they came from
 - **AI assistant** — use an OpenAI-compatible API provider or a ChatGPT Codex subscription; summarize a message, write and improve drafts, reply with AI, and run your own saved AI actions; admins choose which users may use it
 - **Password recovery** — recover your account via a recovery email address configured in profile settings

@@ -24,7 +24,7 @@ const { drainMailAiQueue, resumeMailAiQueue, startMailAiQueue, stopMailAiQueue }
 describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
   const name = `mailflow_spamai_${randomBytes(4).toString('hex')}`;
   let admin, server, user, account, uid = 0;
-  let aiAnswer, whileThinking;
+  let spamProbability, whileThinking;
   const asked = [];
   const db = async (sql, params) => (await h.pool.query(sql, params)).rows;
 
@@ -44,10 +44,10 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
       let body = '';
       req.on('data', c => { body += c; });
       req.on('end', async () => {
-        asked.push(JSON.parse(JSON.parse(body).messages[1].content));
+        asked.push(JSON.parse(body).state);
         if (whileThinking) await db(whileThinking);
         res.setHeader('Content-Type', 'application/json');
-        res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(aiAnswer) } }] }));
+        res.end(JSON.stringify({ answers: { spam: { probabilities: { spam: spamProbability, ok: 1 - spamProbability } } } }));
       });
     });
     await new Promise(resolve => { server.listen(0, '127.0.0.1', resolve); });
@@ -74,7 +74,7 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
     facade.moveMessage.mockReset().mockImplementation(async (_a, u) => u + 1000);
     asked.length = 0;
     whileThinking = null;
-    aiAnswer = { claimed_sender: 'Muster GmbH', sender_domain_fits: 'no', kind: 'phishing', reason: 'Absender passt nicht', spam: true, confidence: 0.95 };
+    spamProbability = 0.95;
     invalidateMailAiConfig();
     resumeMailAiQueue();
   });
@@ -170,8 +170,8 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
     await storeBody(id, 'Bitte zahlen Sie.');
     await askModel();
     expect(asked).toHaveLength(1);
-    expect(asked[0]).toMatchObject({ display_name: 'Muster GmbH', from_domain: 'foo.example', text: 'Bitte zahlen Sie.' });
-    expect(await read(id)).toMatchObject({ folder: 'Junk', spam_verdict: 'spam', spam_details: { method: 'ai', ai: { reason: 'Absender passt nicht' } } });
+    expect(asked[0]).toBe('From: Muster GmbH <x@foo.example>\nSubject: Ihr Vertrag\nMass mailing with unsubscribe link: no\n\nBitte zahlen Sie.');
+    expect(await read(id)).toMatchObject({ folder: 'Junk', spam_verdict: 'spam', spam_details: { method: 'ai', ai: { probability: 0.95 } } });
   });
 
   it('only marks in tag mode, and mail that was read', async () => {
@@ -187,10 +187,10 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
   });
 
   it('keeps what the model said about a message that is not spam', async () => {
-    aiAnswer = { ...aiAnswer, spam: false };
+    spamProbability = 0.05;
     const id = await arrive();
     await askModel();
-    expect(await read(id)).toMatchObject({ folder: 'INBOX', spam_verdict: 'ham', spam_details: { ai: { spam: false } } });
+    expect(await read(id)).toMatchObject({ folder: 'INBOX', spam_verdict: 'ham', spam_details: { ai: { probability: 0.05 } } });
   });
 
   it('leaves a message alone that the user judged while it waited', async () => {
@@ -268,18 +268,18 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
   });
 
   it('leaves a message the model is not sure about in the inbox, with a warning', async () => {
-    aiAnswer = { ...aiAnswer, confidence: 0.7 };
+    spamProbability = 0.7;
     const id = await arrive();
     await askModel();
-    const unsure = { folder: 'INBOX', spam_verdict: 'unsure', spam_details: { ai: { spam: true } } };
+    const unsure = { folder: 'INBOX', spam_verdict: 'unsure', spam_details: { ai: { probability: 0.7 } } };
     expect(await read(id)).toMatchObject(unsure);
     await storeBody(id, 'Hallo');
     expect(await read(id)).toMatchObject(unsure);
     expect(facade.moveMessage).not.toHaveBeenCalled();
   });
 
-  it.each([[0.95, 'ham'], [0.6, 'unsure']])('takes back a warning of the rules when the model is sure: %s', async (confidence, expected) => {
-    aiAnswer = { ...aiAnswer, spam: false, confidence };
+  it.each([[0.05, 'ham'], [0.4, 'unsure']])('takes back a warning of the rules when the model is sure: %s', async (probability, expected) => {
+    spamProbability = probability;
     const id = await arrive({ subject: 'KAMAGRA' });
     expect((await read(id)).spam_verdict).toBe('unsure');
     await askModel();
@@ -362,14 +362,14 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
     });
     try { await classifyAndTagMessage(id, { recheck: true, imap: facade }); } finally { spy.mockRestore(); }
     expect(raced).toBe(true);
-    expect(await read(id)).toMatchObject({ folder: 'Junk', spam_verdict: 'spam', spam_details: { method: 'ai', ai: { spam: true } } });
+    expect(await read(id)).toMatchObject({ folder: 'Junk', spam_verdict: 'spam', spam_details: { method: 'ai', ai: { probability: 0.95 } } });
   });
 
   it('keeps the model\'s answer through a second look', async () => {
-    aiAnswer = { ...aiAnswer, spam: false };
+    spamProbability = 0.05;
     const id = await arrive();
     await askModel();
     await storeBody(id, 'Hallo');
-    expect((await read(id)).spam_details.ai).toMatchObject({ spam: false });
+    expect((await read(id)).spam_details.ai).toMatchObject({ probability: 0.05 });
   });
 });

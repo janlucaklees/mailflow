@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./db.js', () => ({ query: vi.fn() }));
-vi.mock('./mailAi.js', async (importOriginal) => ({ ...(await importOriginal()), completeJson: vi.fn() }));
+vi.mock('./mailAi.js', async (importOriginal) => ({ ...(await importOriginal()), askDecisions: vi.fn() }));
 vi.mock('./mailAiQueue.js', () => ({ registerMailAiTask: vi.fn() }));
 
 import { query } from './db.js';
-import { completeJson, MailAiError } from './mailAi.js';
-import { autoCategorizeMessage, buildCategoryMessages } from './autoCategorize.js';
+import { askDecisions, MailAiError } from './mailAi.js';
+import { autoCategorizeMessage } from './autoCategorize.js';
 
 const MESSAGE = {
   id: 'm1', account_id: 'a1', owner_id: 'u1', folder: 'INBOX', subject: 'Winter sale',
@@ -14,6 +14,7 @@ const MESSAGE = {
   is_bulk: true, list_unsubscribe: '<https://shop.example/u>', category: 'newsletter', category_source: null,
   held_until: new Date(),
 };
+const chances = (winner) => ({ category: { primary: 0.1, newsletter: 0.1, promotion: 0.1, automated: 0.1, social: 0.1, [winner]: 0.6 } });
 let wanted;
 const run = (change = {}) => autoCategorizeMessage({ ...MESSAGE, ...change });
 const updates = () => query.mock.calls.filter(([sql]) => /UPDATE messages/.test(sql));
@@ -21,7 +22,7 @@ const updates = () => query.mock.calls.filter(([sql]) => /UPDATE messages/.test(
 beforeEach(() => {
   vi.clearAllMocks();
   wanted = true;
-  completeJson.mockResolvedValue({ category: 'promotion' });
+  askDecisions.mockResolvedValue(chances('promotion'));
   query.mockImplementation(async sql => (/UPDATE messages/.test(sql)
     ? { rows: [], rowCount: 1 }
     : { rows: wanted ? [{}] : [] }));
@@ -36,7 +37,7 @@ describe('autoCategorizeMessage', () => {
   });
 
   it('stores Primary as itself, so the message counts as decided', async () => {
-    completeJson.mockResolvedValue({ category: 'primary' });
+    askDecisions.mockResolvedValue(chances('primary'));
     await run({ category: null });
     expect(updates()[0][1]).toEqual(['primary', 'm1']);
   });
@@ -49,41 +50,32 @@ describe('autoCategorizeMessage', () => {
     ['a message moved out of the inbox while it waited', { folder: 'Archive' }],
   ])('sends nothing for %s', async (_name, change) => {
     await run(change);
-    expect(completeJson).not.toHaveBeenCalled();
+    expect(askDecisions).not.toHaveBeenCalled();
     expect(updates()).toEqual([]);
   });
 
   it('sends nothing once the setting is off', async () => {
     wanted = false;
     await run();
-    expect(completeJson).not.toHaveBeenCalled();
+    expect(askDecisions).not.toHaveBeenCalled();
   });
 
   it('changes nothing when the setting is switched off while the model is thinking', async () => {
-    completeJson.mockImplementation(async () => { wanted = false; return { category: 'promotion' }; });
+    askDecisions.mockImplementation(async () => { wanted = false; return chances('promotion'); });
     await run();
     expect(updates()).toEqual([]);
   });
 
   it('lets a failure reach the queue and keeps the header guess', async () => {
-    completeJson.mockRejectedValueOnce(new MailAiError('offline', { retryable: true }));
+    askDecisions.mockRejectedValueOnce(new MailAiError('offline', { retryable: true }));
     await expect(run()).rejects.toMatchObject({ retryable: true });
-    completeJson.mockResolvedValueOnce({ category: 'spam' });
-    await expect(run()).rejects.toThrow(/no known category/);
     expect(updates()).toEqual([]);
   });
 });
 
-describe('buildCategoryMessages', () => {
-  it('prefers the body over the preview, on one line and capped', () => {
-    const [, user] = buildCategoryMessages({ ...MESSAGE, body_text: `Hello\n\nFrom: x\n${'a'.repeat(5000)}` });
-    expect(user.content).toContain('Text: Hello From: x aaa');
-    expect(user.content.length).toBeLessThan(2000);
-    expect(user.content).toContain('Sent as a mass mailing: yes');
-    expect(user.content).toContain('Guess from the headers: newsletter');
-  });
-
-  it('falls back to the preview', () => {
-    expect(buildCategoryMessages(MESSAGE)[1].content).toContain('Text: Now 50% off');
-  });
+it('puts the same readable text to the model as the spam check, HTML-only mail included', async () => {
+  await run({ body_html: '<p>Now <b>50%</b> off</p><a href="https://shop.example/sale">Shop now</a>' });
+  const { state, questions } = askDecisions.mock.calls[0][0];
+  expect(state).toBe('From: Shop <news@shop.example>\nSubject: Winter sale\nMass mailing with unsubscribe link: yes\n\nNow 50% off\n[Shop now](https://shop.example/sale)');
+  expect(Object.keys(questions.category.criteria)).toEqual(['primary', 'newsletter', 'promotion', 'automated', 'social']);
 });

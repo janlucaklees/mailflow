@@ -2285,7 +2285,7 @@
     "nothingInConversation": "Nada para marcar como spam nesta conversa",
     "ai": {
       "title": "Verificação por IA",
-      "help": "As mensagens que as regras não conseguem resolver são lidas por um modelo de linguagem no seu próprio servidor. Ele compara de quem a mensagem diz ser com a origem real.",
+      "help": "As mensagens que as regras não conseguem resolver são lidas por um modelo de decisão no seu próprio servidor, que informa a probabilidade de serem spam.",
       "mode": {
         "off": "Desativada",
         "tag": "Marcar o que é suspeito e deixar na caixa de entrada",
@@ -2294,14 +2294,14 @@
       "noAccount": "A verificação ainda não está ativada em nenhuma conta. Ative-a nas configurações da conta.",
       "noServer": "Nenhum servidor de IA foi configurado ainda, então nada é verificado.",
       "waiting": "{{n}} mensagens aguardam verificação",
-      "serverHelp": "Para todos os usuários. Qualquer servidor compatível com OpenAI funciona, como o Ollama. O texto dos e-mails recebidos é enviado a este endereço. Um servidor na sua rede exige permitir hosts privados em Segurança.",
+      "serverHelp": "Para todos os usuários. Funciona qualquer servidor com um modelo de decisão em /v1/systemone, como llama.cpp ou Ollama; um modelo de chat não funciona. O texto dos e-mails recebidos é enviado a este endereço. Um servidor na sua rede exige permitir hosts privados em Segurança.",
       "baseUrl": "Endereço do servidor",
       "model": "Nome do modelo (IA)",
       "apiKey": "Chave de API (opcional)",
       "test": "Testar conexão",
       "testOk": "O servidor respondeu após {{seconds}} s",
       "explainTitle": "Avaliação da IA",
-      "claimed": "Diz ser de"
+      "probability": "Probabilidade de spam"
     }
   },
   "contacts": {
