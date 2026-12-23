@@ -9,7 +9,7 @@ import { getMailAiConfig } from './mailAi.js';
 import { enqueueMailAiJob, registerMailAiTask } from './mailAiQueue.js';
 import { askAboutSpam, describeEmail, judge } from './spamAiCheck.js';
 import { autoMove } from './spamPipeline.js';
-import { normalizeAuthservId, parseAuthResults } from './spamParser.js';
+import { normalizeAuthservId } from './spamParser.js';
 import { resolveSpamFolder } from '../utils/mailUtils.js';
 
 async function loadSettings(accountId) {
@@ -29,10 +29,11 @@ const isInbox = (row, settings) => row.folder === (settings.folder_mappings?.inb
 // Someone the user has dealt with: a contact, or a sender whose mail they took out of spam. Their
 // mail is not put to the model, or a mistake about it would come back with every message.
 // Contacts MailFlow added by itself do not count, because every inbound sender becomes one,
-// spammers included, until the user writes to them.
-async function isKnownSender(row, userId) {
+// spammers included, until the user writes to them. Nor does the account's own address: blackmail
+// and fake invoices are often sent in the reader's own name.
+async function isKnownSender(row, settings) {
   const address = String(row.from_email || '').trim().toLowerCase();
-  if (!address) return false;
+  if (!address || address === String(settings.account_email || '').toLowerCase()) return false;
   const { rows } = await query(
     `SELECT EXISTS (
        SELECT 1 FROM contacts
@@ -44,28 +45,17 @@ async function isKnownSender(row, userId) {
        JOIN messages m ON m.account_id = l.account_id AND m.message_id = l.message_id_header
        WHERE l.user_id = $1 AND l.label = 'ham' AND lower(m.from_email) = $2
      ) AS known`,
-    [userId, address],
+    [settings.owner_id, address],
   );
   return rows[0]?.known === true;
 }
 
-// Mail to oneself is short and odd, and the model takes it for spam. Blackmail and fake invoices use
-// the reader's own address too, but then the sender check fails where the account has one.
-function isOwnMail(row, settings) {
-  if (String(row.from_email || '').toLowerCase() !== String(settings.account_email || '').toLowerCase()) return false;
-  const { dmarc, spf } = parseAuthResults(row.spam_details?.headers || {},
-    { trustedAuthservIds: normalizeAuthservId(settings.trusted_authserv_id) });
-  return dmarc !== 'fail' && (dmarc === 'pass' || spf !== 'fail');
-}
-
-const isExempt = async (row, settings) => isOwnMail(row, settings) || await isKnownSender(row, settings.owner_id);
-
 /** Called with the basic filter's result for a newly inserted message. */
 export async function queueSpamAiCheck(messageId, result) {
   if (!result?.open || !(await getMailAiConfig())) return;
-  const { rows: [row] } = await query('SELECT account_id, folder, from_email, spam_details FROM messages WHERE id = $1', [messageId]);
+  const { rows: [row] } = await query('SELECT account_id, folder, from_email FROM messages WHERE id = $1', [messageId]);
   const settings = row && await loadSettings(row.account_id);
-  if (!settings || !isInbox(row, settings) || await isExempt(row, settings)) return;
+  if (!settings || !isInbox(row, settings) || await isKnownSender(row, settings)) return;
   await enqueueMailAiJob('spam', messageId);
 }
 
@@ -80,7 +70,7 @@ export async function runSpamAiCheck(row, { imapManager }) {
     return;
   }
   // The user may have added the sender to the contacts while it waited.
-  if (await isExempt(row, settings)) return;
+  if (await isKnownSender(row, settings)) return;
 
   const probability = await askAboutSpam(describeEmail(row, {
     headers: details.headers || {},
