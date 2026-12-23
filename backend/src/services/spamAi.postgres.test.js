@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createServer } from 'http';
 import { randomBytes } from 'crypto';
-import { readFileSync } from 'fs';
 import pg from 'pg';
 
 // The whole way of a new message on the real schema: classified without its body, looked at again
@@ -68,9 +67,9 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
 
   beforeEach(async () => {
     await db('DELETE FROM users');
-    [user] = await db(`INSERT INTO users (username, password_hash, preferences) VALUES ('u', 'x', '{"spamAiMode":"move"}') RETURNING id`);
-    [account] = await db(`INSERT INTO email_accounts (user_id, name, email_address, antispam_enabled, advanced_spam_enabled, spam_ai_enabled, folder_mappings)
-      VALUES ($1, 'a', 'me@example.org', true, true, true, '{"spam":"Junk"}') RETURNING id`, [user.id]);
+    [user] = await db(`INSERT INTO users (username, password_hash) VALUES ('u', 'x') RETURNING id`);
+    [account] = await db(`INSERT INTO email_accounts (user_id, name, email_address, antispam_enabled, advanced_spam_enabled, folder_mappings)
+      VALUES ($1, 'a', 'me@example.org', true, true, '{"spam":"Junk"}') RETURNING id`, [user.id]);
     await db("INSERT INTO folders (account_id, path, name) VALUES ($1, 'Junk', 'Junk')", [account.id]);
     facade.moveMessage.mockReset().mockImplementation(async (_a, u) => u + 1000);
     asked.length = 0;
@@ -117,8 +116,8 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
     await db('UPDATE email_accounts SET advanced_spam_enabled = false');
     const invoice = await arrive(HTML_INVOICE);
     const brand = await arrive({ from_name: 'Telekom', subject: 'Hallo' });
-    // Mode 'move' would take this one along: the rules alone call it spam.
-    await db(`UPDATE users SET preferences = '{"spamAiMode":"move","spam_thresholds":{"spamThreshold":0.5}}'`);
+    // The advanced filter would take this one along: the rules alone call it spam.
+    await db(`UPDATE users SET preferences = '{"spam_thresholds":{"spamThreshold":0.5}}'`);
     const rulesSpam = await arrive({ subject: 'KAMAGRA' });
     expect(await storeBody(brand, 'Hier klicken und jetzt kaufen! https://bit.ly/x')).toEqual({ skipped: 'advanced_disabled' });
     await askModel();
@@ -148,13 +147,10 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
     expect(facade.moveMessage).not.toHaveBeenCalled();
   });
 
-  it('starts switched on where antispam was already on, and off elsewhere', async () => {
-    await db('ALTER TABLE email_accounts DROP COLUMN advanced_spam_enabled');
-    await db("INSERT INTO email_accounts (user_id, name, email_address) VALUES ($1, 'b', 'b@example.org')", [user.id]);
-    await db(readFileSync(new URL('../../migrations/0091_email_accounts_advanced_spam_enabled.sql', import.meta.url), 'utf8'));
-    await db("INSERT INTO email_accounts (user_id, name, email_address, antispam_enabled) VALUES ($1, 'c', 'c@example.org', true)", [user.id]);
-    expect(await db('SELECT name, advanced_spam_enabled AS advanced FROM email_accounts ORDER BY name'))
-      .toEqual([{ name: 'a', advanced: true }, { name: 'b', advanced: false }, { name: 'c', advanced: false }]);
+  it('is off for an account until it is switched on', async () => {
+    const [{ advanced }] = await db(`INSERT INTO email_accounts (user_id, name, email_address, antispam_enabled)
+      VALUES ($1, 'b', 'b@example.org', true) RETURNING advanced_spam_enabled AS advanced`, [user.id]);
+    expect(advanced).toBe(false);
   });
 
   it('leaves the same mail alone outside the inbox', async () => {
@@ -192,7 +188,7 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
       const result = await query(sql, params);
       if (/^\s*UPDATE messages SET\s+spam_verdict = COALESCE/.test(sql)) {
         switchedOff = true;
-        await query('UPDATE email_accounts SET spam_ai_enabled = false');
+        await query('UPDATE email_accounts SET advanced_spam_enabled = false');
       }
       return result;
     });
@@ -219,15 +215,11 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
     expect(await read(id)).toMatchObject({ folder: 'Junk', spam_verdict: 'spam', spam_details: { method: 'ai', ai: { probability: 0.95 } } });
   });
 
-  it('only marks in tag mode, and mail that was read', async () => {
+  it('only marks mail that was read', async () => {
     const readMail = await arrive();
     await db('UPDATE messages SET is_read = true WHERE id = $1', [readMail]);
     await askModel();
     expect(await read(readMail)).toMatchObject({ folder: 'INBOX', spam_verdict: 'spam' });
-    await db(`UPDATE users SET preferences = '{"spamAiMode":"tag"}'`);
-    const tagged = await arrive();
-    await askModel();
-    expect(await read(tagged)).toMatchObject({ folder: 'INBOX', spam_verdict: 'spam' });
     expect(facade.moveMessage).not.toHaveBeenCalled();
   });
 
@@ -247,11 +239,9 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
   });
 
   it.each([
-    ['the mode is off', `UPDATE users SET preferences = '{}'`],
     ['AI is switched off for the user', 'UPDATE users SET ai_enabled = false'],
     ['antispam is off for the account', 'UPDATE email_accounts SET antispam_enabled = false'],
     ['the advanced filter is off for the account', 'UPDATE email_accounts SET advanced_spam_enabled = false'],
-    ['the AI check is off for the account', 'UPDATE email_accounts SET spam_ai_enabled = false'],
   ])('sends nothing when %s', async (_n, sql) => {
     await db(sql);
     await arrive();
@@ -260,18 +250,16 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
 
   it('drops a waiting check when the user turns it off', async () => {
     await arrive();
-    await db(`UPDATE users SET preferences = '{}'`);
+    await db('UPDATE email_accounts SET advanced_spam_enabled = false');
     await askModel();
     expect(asked).toEqual([]);
     expect(await db('SELECT * FROM mail_ai_jobs')).toEqual([]);
   });
 
   it.each([
-    ['the mode is switched off', `UPDATE users SET preferences = '{}'`],
     ['AI is switched off for the user', 'UPDATE users SET ai_enabled = false'],
     ['antispam is switched off for the account', 'UPDATE email_accounts SET antispam_enabled = false'],
     ['the advanced filter is switched off for the account', 'UPDATE email_accounts SET advanced_spam_enabled = false'],
-    ['the AI check is switched off for the account', 'UPDATE email_accounts SET spam_ai_enabled = false'],
   ])('discards the answer when %s while the model thinks', async (_n, sql) => {
     const id = await arrive();
     const before = await read(id);
@@ -281,14 +269,6 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
     expect(await read(id)).toEqual(before);
     expect(facade.moveMessage).not.toHaveBeenCalled();
     expect(await db('SELECT * FROM mail_ai_jobs')).toEqual([]);
-  });
-
-  it('only marks when moving is switched off while the model thinks', async () => {
-    const id = await arrive();
-    whileThinking = `UPDATE users SET preferences = '{"spamAiMode":"tag"}'`;
-    await askModel();
-    expect(await read(id)).toMatchObject({ folder: 'INBOX', spam_verdict: 'spam' });
-    expect(facade.moveMessage).not.toHaveBeenCalled();
   });
 
   it('tries a failed move again without asking the model again', async () => {
@@ -334,12 +314,10 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
     expect((await read(id)).spam_verdict).toBe(expected);
   });
 
-  it('moves what the rules alone call spam only when the user wants spam moved', async () => {
+  it('moves what the rules alone call spam, in the inbox only', async () => {
     const spam = { subject: 'KAMAGRA', attachments: JSON.stringify([{ filename: 'x.exe' }]) };
     expect(await read(await arrive(spam))).toMatchObject({ folder: 'Junk', spam_verdict: 'spam' });
     expect((await read(await arrive({ ...spam, folder: 'Archive' }))).folder).toBe('Archive');
-    await db(`UPDATE users SET preferences = '{"spamAiMode":"tag"}'`);
-    expect(await read(await arrive(spam))).toMatchObject({ folder: 'INBOX', spam_verdict: 'spam' });
   });
 
   const listed = async (id) => (await db(`SELECT 1 FROM messages m WHERE id = $1 AND folder = 'INBOX' AND ${NOT_HELD_SQL}`, [id])).length === 1;

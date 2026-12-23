@@ -121,35 +121,6 @@ describe('GET /api/spam/status', () => {
   });
 });
 
-describe('PATCH /api/spam/ai-mode', () => {
-  const patch = async (mode, aiEnabled = true) => {
-    query.mockImplementation(async sql => ({ rows: sql.startsWith('SELECT ai_enabled') ? [{ ai_enabled: aiEnabled }] : [] }));
-    const { server, base } = await startServer();
-    try {
-      const res = await fetch(`${base}/api/spam/ai-mode`, {
-        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode }),
-      });
-      return { status: res.status, writes: query.mock.calls.filter(([sql]) => sql.startsWith('UPDATE')) };
-    } finally {
-      server.close();
-    }
-  };
-
-  it('stores a known mode', async () => {
-    const { status, writes } = await patch('tag');
-    expect(status).toBe(200);
-    expect(writes[0][1]).toEqual(['user-1', 'tag']);
-  });
-
-  it('refuses an unknown mode, and any but off for a user without AI', async () => {
-    expect(await patch('delete')).toMatchObject({ status: 400, writes: [] });
-    query.mockClear();
-    expect(await patch('move', false)).toMatchObject({ status: 403, writes: [] });
-    query.mockClear();
-    expect((await patch('off', false)).status).toBe(200);
-  });
-});
-
 describe('GET/PATCH /api/spam/thresholds', () => {
   it('returns defaults when no stored thresholds exist', async () => {
     query.mockResolvedValueOnce({ rows: [{ preferences: {} }] });

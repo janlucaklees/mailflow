@@ -126,10 +126,11 @@ describe('classifyAndTagMessage — without the advanced filter', () => {
 });
 
 describe('classifyAndTagMessage — scenario: fresh install (0 records)', () => {
-  it('tags with the rules verdict but NEVER auto-moves before 50 records', async () => {
+  it('tags with the rules verdict but never moves before 50 records without the advanced filter', async () => {
     getModelForUser.mockResolvedValue(null); // no model → rules-only
     query.mockResolvedValueOnce({
       rows: [messageRow({
+        advanced_spam_enabled: false,
         subject: 'CHEAP VIAGRA!!!',
         from: 'spam@spoof.net',
         replyTo: 'other@evil.com',

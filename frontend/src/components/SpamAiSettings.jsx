@@ -1,12 +1,10 @@
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useStore } from '../store/index.js';
-import { mailAiApi, spamApi } from '../utils/spamApi.js';
+import { mailAiApi } from '../utils/spamApi.js';
 
-// The AI check of the antispam settings: what it may do, which every user picks for themselves,
-// and the server it asks, which an admin sets up once for the installation.
-
-const MODES = ['off', 'tag', 'move'];
+// The AI check of the advanced spam filter: how it is doing, and the server it asks, which an admin
+// sets up once for the installation. The filter itself is switched on per account.
 
 const inputStyle = {
   width: '100%', boxSizing: 'border-box', padding: '6px 8px', borderRadius: 8, fontSize: 13,
@@ -18,11 +16,11 @@ const buttonStyle = {
 };
 const helpStyle = { fontSize: 12.5, color: 'var(--text-secondary)' };
 
-export default function SpamAiSettings({ mode, onModeSaved }) {
+export default function SpamAiSettings() {
   const { t } = useTranslation();
   const isAdmin = useStore(s => !!s.user?.isAdmin);
   const addNotification = useStore(s => s.addNotification);
-  const anyAccount = useStore(s => s.accounts.some(a => a.antispam_enabled && a.advanced_spam_enabled && a.spam_ai_enabled));
+  const anyAccount = useStore(s => s.accounts.some(a => a.antispam_enabled && a.advanced_spam_enabled));
   const [server, setServer] = useState(null);
   const [status, setStatus] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -45,10 +43,6 @@ export default function SpamAiSettings({ mode, onModeSaved }) {
     }
   };
 
-  const chooseMode = (value) => run(async () => {
-    onModeSaved((await spamApi.setAiMode(value)).aiMode);
-    return t('spam.saved');
-  });
   const saveServer = () => run(async () => {
     setServer(await mailAiApi.saveConfig(server));
     setStatus(await mailAiApi.getStatus());
@@ -69,17 +63,7 @@ export default function SpamAiSettings({ mode, onModeSaved }) {
       <div style={{ fontWeight: 600, fontSize: 14 }}>{t('spam.ai.title')}</div>
       <div style={helpStyle}>{t('spam.ai.help')}</div>
 
-      <div role="radiogroup" aria-label={t('spam.ai.title')} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {MODES.map(value => (
-          <label key={value} style={{ display: 'flex', alignItems: 'baseline', gap: 8, fontSize: 13, cursor: 'pointer' }}>
-            <input type="radio" name="spam-ai-mode" checked={mode === value} disabled={busy}
-              onChange={() => chooseMode(value)} style={{ accentColor: 'var(--accent)' }} />
-            {t(`spam.ai.mode.${value}`)}
-          </label>
-        ))}
-      </div>
-
-      {mode !== 'off' && !anyAccount && <div style={helpStyle}>{t('spam.ai.noAccount')}</div>}
+      {!anyAccount && <div style={helpStyle}>{t('spam.ai.noAccount')}</div>}
       {status && !status.configured && <div style={helpStyle}>{t('spam.ai.noServer')}</div>}
       {status?.waiting > 0 && <div style={helpStyle}>{t('spam.ai.waiting', { n: status.waiting })}</div>}
       {status?.lastError && <div style={{ fontSize: 12.5, color: 'var(--danger, #dc2626)' }}>{status.lastError}</div>}

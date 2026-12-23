@@ -32,7 +32,6 @@ export const spamApi = {
   updateDecayThreshold: (decayThresholdDays) =>
     request('PATCH', '/decay-threshold', { decayThresholdDays }),
   retrainNow: () => request('POST', '/retrain-now'),
-  setAiMode: (mode) => request('PATCH', '/ai-mode', { mode }),
   enable: (enabled) => request('POST', '/enable', { enabled }),
   resetTrainingAll: () => request('POST', '/reset-training-all', { confirm: true }),
   getDeletions: () => request('GET', '/deletions'),

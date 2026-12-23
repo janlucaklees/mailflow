@@ -1,6 +1,6 @@
 // Render test for the switch that lets the AI server sort an account's new mail (account settings):
 // it saves with the account, shows only where categories are on, and says why when it cannot work.
-// Below it, the switches of the account's spam filter.
+// Below it, the switch for the account's advanced spam filter.
 //
 // Same loader hooks as AdminPanel.aiAccess.render.test.js.
 
@@ -124,15 +124,12 @@ describe('Account: sorting new mail with AI', () => {
 describe('Account: advanced spam filter', () => {
   const spamSwitch = (name) => document.querySelector(`[role="switch"][aria-label="admin.accounts.${name}"]`);
 
-  test('is one switch below antispam, saved with the account, and leaves AI off', async () => {
+  test('is one switch below antispam, off at first, and saved with the account', async () => {
     await open({ antispam_enabled: true });
     assert.equal(spamSwitch('advancedSpamEnabled').getAttribute('aria-checked'), 'false');
-    assert.equal(spamSwitch('spamAiEnabled'), null, 'AI is offered only with the advanced filter');
     await React.act(async () => spamSwitch('advancedSpamEnabled').click());
-    assert.equal(spamSwitch('spamAiEnabled').getAttribute('aria-checked'), 'false');
     await React.act(async () => button('admin.accounts.saveChanges').click());
     assert.equal(saved[0][1].advanced_spam_enabled, true);
-    assert.equal(saved[0][1].spam_ai_enabled, false);
   });
 
   test('can be switched off, with antispam left on', async () => {

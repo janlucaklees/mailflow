@@ -1203,9 +1203,7 @@
       "antispamEnabled": "Antispam für dieses Konto aktivieren",
       "antispamEnabledDesc": "Eingehende Nachrichten werden automatisch klassifiziert; Spam mit hoher Konfidenz wird in den Junk-Ordner verschoben.",
       "advancedSpamEnabled": "Advanced Spam-Filter",
-      "advancedSpamEnabledDesc": "Verschiebt Rechnungen als HTML-Datei und Absender, die sich als Firma ausgeben, direkt in den Spam, prüft auch den Text der E-Mail und markiert Zweifelhaftes. Aus: Nur der einfache Filter läuft, ohne KI.",
-      "spamAiEnabled": "E-Mails dieses Kontos per KI prüfen",
-      "spamAiEnabledDesc": "Nachrichten, die die Regeln nicht klären, liest ein Sprachmodell. Was es darf, legst du unter Einstellungen → Antispam fest.",
+      "advancedSpamEnabledDesc": "Prüft neue E-Mails mit festen Regeln, etwa auf Rechnungen als HTML-Datei oder falsche Firmenabsender, und mit KI. Spam kommt in den Spam-Ordner, Unsicheres wird im Posteingang markiert. Aus: Nur der einfache Filter läuft, ohne KI.",
       "trustedAuthservLabel": "Vertrauenswürdige Authentication-Results-ID",
       "trustedAuthservPlaceholder": "mx.example.com",
       "trustedAuthservDesc": "Nur Authentication-Results-Header, die von dieser ID geschrieben wurden, werden berücksichtigt. Leer lassen, um alle zu ignorieren — ein nicht vertrauenswürdiger Header kann jedes Ergebnis behaupten, auch ein Pass.",
@@ -2288,13 +2286,8 @@
     "ai": {
       "title": "KI-Prüfung",
       "help": "Mails, bei denen die Regeln nicht weiterkommen, liest ein Decision Model auf deinem eigenen Server. Es nennt die Wahrscheinlichkeit, dass eine Mail Spam ist.",
-      "mode": {
-        "off": "Aus",
-        "tag": "Verdächtiges markieren, im Posteingang lassen",
-        "move": "Spam in den Spam-Ordner verschieben, Unsicheres im Posteingang markieren"
-      },
-      "noAccount": "Die Prüfung ist noch für kein Konto eingeschaltet. Das geht in den Einstellungen des Kontos.",
-      "noServer": "Es ist noch kein KI-Server eingerichtet, daher wird nichts geprüft.",
+      "noAccount": "Der Advanced Spam-Filter ist noch für kein Konto eingeschaltet. Das geht in den Einstellungen des Kontos.",
+      "noServer": "Es ist noch kein KI-Server eingerichtet, daher arbeitet der Advanced Spam-Filter nur mit seinen Regeln.",
       "waiting": "{{n}} Nachrichten warten auf die Prüfung",
       "serverHelp": "Gilt für alle Benutzer. Jeder Server mit einem Decision Model unter /v1/systemone funktioniert, zum Beispiel llama.cpp oder Ollama. Ein Chat-Modell funktioniert nicht. Der Text eingehender Mails wird an diese Adresse gesendet. Für einen Server im eigenen Netz müssen unter Sicherheit private Hosts erlaubt sein.",
       "baseUrl": "Serveradresse",

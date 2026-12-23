@@ -52,7 +52,6 @@ globalThis.__VITE_ENV__ = { MODE: 'test', DEV: false, PROD: true };
 
 const CALLS = [];
 let status;
-let modeResponse;
 let explanation;
 const json = (body, code = 200) => new Response(JSON.stringify(body), { status: code });
 globalThis.fetch = async (url, init = {}) => {
@@ -61,7 +60,6 @@ globalThis.fetch = async (url, init = {}) => {
   CALLS.push({ path, method, body: init.body && JSON.parse(init.body) });
   if (path === '/api/mail-ai/status') return json(status);
   if (path === '/api/mail-ai/config') return json(method === 'PUT' ? JSON.parse(init.body) : { baseUrl: '', model: '', apiKey: '' });
-  if (path === '/api/spam/ai-mode') return modeResponse();
   if (path.startsWith('/api/spam/explain')) return json(explanation);
   throw new Error(`unexpected request ${method} ${path}`);
 };
@@ -75,13 +73,12 @@ const { default: SpamExplainModal } = await import('./SpamExplainModal.jsx');
 const { default: SpamBadge } = await import('./SpamBadge.jsx');
 
 const notes = [];
-const saved = [];
 let root;
-async function show(isAdmin, { mode = 'off', accounts = [] } = {}) {
+async function show(isAdmin, { accounts = [] } = {}) {
   await act(async () => { root?.unmount(); });
   useStore.setState({ user: { isAdmin }, accounts, addNotification: n => notes.push(n) });
   root = createRoot(document.getElementById('root'));
-  await act(async () => { root.render(React.createElement(SpamAiSettings, { mode, onModeSaved: m => saved.push(m) })); });
+  await act(async () => { root.render(React.createElement(SpamAiSettings)); });
   await act(async () => { await new Promise(r => setTimeout(r, 0)); });
 }
 const click = el => act(async () => { el.click(); await new Promise(r => setTimeout(r, 0)); });
@@ -93,32 +90,20 @@ const button = label => [...document.querySelectorAll('button')].find(b => b.tex
 
 describe('AI check in the antispam settings', () => {
   beforeEach(() => {
-    CALLS.length = 0; notes.length = 0; saved.length = 0;
+    CALLS.length = 0; notes.length = 0;
     status = { configured: false, waiting: 0, lastError: null };
-    modeResponse = () => json({ aiMode: 'tag' });
   });
 
-  test('a user picks a mode and does not see the server', async () => {
+  test('a user sees how it is doing, but not the server', async () => {
     await show(false);
     assert.equal(document.querySelector('input[type=password]'), null);
     assert.ok(!CALLS.some(c => c.path.endsWith('/config')));
     assert.match(document.body.textContent, /spam\.ai\.noServer/);
-    await click(document.querySelectorAll('input[type=radio]')[1]);
-    assert.deepEqual(CALLS.at(-1), { path: '/api/spam/ai-mode', method: 'PATCH', body: { mode: 'tag' } });
-    assert.deepEqual(saved, ['tag']);
-  });
-
-  test('a refused mode is reported and not taken over', async () => {
-    modeResponse = () => json({ error: 'AI is not available for your account' }, 403);
-    await show(false);
-    await click(document.querySelectorAll('input[type=radio]')[2]);
-    assert.deepEqual(saved, []);
-    assert.deepEqual(notes, [{ type: 'error', title: 'AI is not available for your account' }]);
   });
 
   test('an admin saves the server', async () => {
     await show(true);
-    const [url, model] = document.querySelectorAll('input:not([type=radio])');
+    const [url, model] = document.querySelectorAll('input');
     await type(url, 'http://ai:1/v1');
     await type(model, 'm');
     await click(button('spam.save'));
@@ -134,11 +119,9 @@ describe('AI check in the antispam settings', () => {
 
   test('says when no account takes part', async () => {
     const hint = /spam\.ai\.noAccount/;
-    await show(false, { mode: 'tag', accounts: [{ antispam_enabled: true, spam_ai_enabled: true }, { antispam_enabled: true, advanced_spam_enabled: true }] });
+    await show(false, { accounts: [{ antispam_enabled: true }, { advanced_spam_enabled: true }] });
     assert.match(document.body.textContent, hint);
-    await show(false, { mode: 'tag', accounts: [{ antispam_enabled: true, advanced_spam_enabled: true, spam_ai_enabled: true }] });
-    assert.doesNotMatch(document.body.textContent, hint);
-    await show(false);
+    await show(false, { accounts: [{ antispam_enabled: true, advanced_spam_enabled: true }] });
     assert.doesNotMatch(document.body.textContent, hint);
   });
 });

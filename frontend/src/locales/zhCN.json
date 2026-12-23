@@ -1286,9 +1286,7 @@
       "antispamEnabled": "为此账户启用反垃圾邮件",
       "antispamEnabledDesc": "自动分类新邮件；高置信度的垃圾邮件将移至 Junk 文件夹。",
       "advancedSpamEnabled": "高级垃圾邮件过滤器",
-      "advancedSpamEnabledDesc": "将以 HTML 文件发送的账单和冒充公司的发件人直接移至垃圾邮件，同时检查邮件正文并标记可疑邮件。关闭时：仅运行基本过滤器，不使用 AI。",
-      "spamAiEnabled": "使用 AI 检查此账户的邮件",
-      "spamAiEnabledDesc": "规则无法判断的邮件由语言模型阅读。它可以执行的操作在“设置 → 反垃圾邮件”中设定。",
+      "advancedSpamEnabledDesc": "使用固定规则（例如以 HTML 文件发送的账单或冒充公司的发件人）和 AI 检查新邮件。垃圾邮件移至垃圾邮件文件夹，不确定的邮件在收件箱中标记。关闭时：仅运行基本过滤器，不使用 AI。",
       "trustedAuthservLabel": "受信任的 Authentication-Results ID",
       "trustedAuthservPlaceholder": "mx.example.com",
       "trustedAuthservDesc": "仅信任由该 ID 写入的 Authentication-Results 头。留空表示全部忽略——不可信的头可以声称任何结果，包括 pass。",
@@ -2288,13 +2286,8 @@
     "ai": {
       "title": "AI 检查",
       "help": "规则无法判定的邮件由您自己服务器上的决策模型读取,并给出其为垃圾邮件的概率。",
-      "mode": {
-        "off": "关闭",
-        "tag": "标记可疑邮件并留在收件箱",
-        "move": "将垃圾邮件移至垃圾邮件文件夹,并在收件箱中标记不确定的邮件"
-      },
-      "noAccount": "尚未为任何账户启用检查。请在账户设置中启用。",
-      "noServer": "尚未设置 AI 服务器,因此不会进行检查。",
+      "noAccount": "尚未为任何账户启用高级垃圾邮件过滤器。请在账户设置中启用。",
+      "noServer": "尚未设置 AI 服务器，因此高级垃圾邮件过滤器仅使用其规则。",
       "waiting": "{{n}} 封邮件等待检查",
       "serverHelp": "适用于所有用户。可使用任何在 /v1/systemone 提供决策模型的服务器,例如 llama.cpp 或 Ollama;聊天模型不适用。收到的邮件正文会发送到此地址。若服务器位于您自己的网络中,需在安全设置中允许私有主机。",
       "baseUrl": "服务器地址",

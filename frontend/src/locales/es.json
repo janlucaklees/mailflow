@@ -1286,9 +1286,7 @@
       "antispamEnabled": "Habilitar antispam para esta cuenta",
       "antispamEnabledDesc": "Los mensajes entrantes se clasifican automáticamente; el spam de alta confianza se mueve a la carpeta Junk.",
       "advancedSpamEnabled": "Filtro de spam avanzado",
-      "advancedSpamEnabledDesc": "Mueve directamente a spam las facturas enviadas como archivo HTML y los remitentes que se hacen pasar por una empresa, revisa también el texto del mensaje y marca los dudosos. Desactivado: solo funciona el filtro básico, sin IA.",
-      "spamAiEnabled": "Comprobar el correo de esta cuenta con IA",
-      "spamAiEnabledDesc": "Un modelo de lenguaje lee los mensajes que las reglas no pueden resolver. Lo que puede hacer se define en Ajustes → Antispam.",
+      "advancedSpamEnabledDesc": "Comprueba el correo nuevo con reglas fijas, como facturas enviadas en un archivo HTML o remitentes que se hacen pasar por una empresa, y con IA. El spam va a la carpeta de spam y lo dudoso se marca en la bandeja de entrada. Desactivado: solo funciona el filtro básico, sin IA.",
       "trustedAuthservLabel": "ID Authentication-Results de confianza",
       "trustedAuthservPlaceholder": "mx.example.com",
       "trustedAuthservDesc": "Solo se consideran fiables las cabeceras Authentication-Results escritas por este ID. Déjalo vacío para ignorarlas todas: una cabecera no fiable puede declarar cualquier resultado, incluso un pass.",
@@ -2288,13 +2286,8 @@
     "ai": {
       "title": "Comprobación con IA",
       "help": "Los mensajes que las reglas no pueden resolver los lee un modelo de decisión en tu propio servidor, que indica la probabilidad de que sean spam.",
-      "mode": {
-        "off": "Desactivada",
-        "tag": "Marcar lo sospechoso y dejarlo en la bandeja de entrada",
-        "move": "Mover el spam a la carpeta de spam y marcar los casos dudosos en la bandeja de entrada"
-      },
-      "noAccount": "La comprobación aún no está activada en ninguna cuenta. Actívala en los ajustes de la cuenta.",
-      "noServer": "Todavía no hay un servidor de IA configurado, así que no se comprueba nada.",
+      "noAccount": "El filtro de spam avanzado aún no está activado en ninguna cuenta. Actívalo en los ajustes de la cuenta.",
+      "noServer": "Todavía no hay un servidor de IA configurado, así que el filtro de spam avanzado solo usa sus reglas.",
       "waiting": "{{n}} mensajes esperan la comprobación",
       "serverHelp": "Para todos los usuarios. Sirve cualquier servidor con un modelo de decisión en /v1/systemone, como llama.cpp u Ollama; un modelo de chat no sirve. El texto del correo entrante se envía a esta dirección. Un servidor de tu propia red requiere permitir hosts privados en Seguridad.",
       "baseUrl": "Dirección del servidor",

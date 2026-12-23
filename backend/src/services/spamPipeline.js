@@ -124,8 +124,7 @@ export async function classifyAndTagMessage(messageId, opts = {}) {
     SELECT m.*, a.user_id AS owner_id, a.email_address AS account_email,
            a.antispam_enabled, a.advanced_spam_enabled, a.folder_mappings, a.trusted_authserv_id,
            u.preferences->>'spamEnabled' AS master_spam_enabled,
-           u.preferences->'spam_thresholds' AS spam_thresholds,
-           u.preferences->>'spamAiMode' AS spam_ai_mode
+           u.preferences->'spam_thresholds' AS spam_thresholds
     FROM messages m
     JOIN email_accounts a ON m.account_id = a.id
     JOIN users u ON u.id = a.user_id
@@ -214,10 +213,10 @@ export async function classifyAndTagMessage(messageId, opts = {}) {
   // the constraint and silently dropped the verdict on the UPDATE.
   const verdict = blended >= spamThreshold ? 'spam' : blended < 0.3 ? 'ham' : 'unsure';
 
-  // Auto-move ONLY on very high confidence AND with a configured spam folder, unless the user
-  // asked for spam to be moved: then everything called spam leaves the inbox.
+  // Auto-move ONLY on very high confidence AND with a configured spam folder, unless the
+  // advanced filter is on: then everything called spam leaves the inbox.
   // Computed before `details` so the deferred intent is recorded alongside the verdict.
-  const confident = verdict === 'spam' && (decisive || (advanced && row.spam_ai_mode === 'move' && isInbox(row))
+  const confident = verdict === 'spam' && (decisive || (advanced && isInbox(row))
     || (blended >= autoMoveThreshold && mlActive));
   const spamFolder = confident
     ? row.folder_mappings?.spam || (advanced ? await resolveSpamFolder(row.account_id, row.folder_mappings) : null)

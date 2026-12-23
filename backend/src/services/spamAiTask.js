@@ -1,10 +1,7 @@
 // The 'spam' task of the mail AI queue: messages the rules left open are put to the model.
 //
-// Off unless it is turned on for the account (email_accounts.spam_ai_enabled, below the advanced
-// filter, advanced_spam_enabled) and the user has picked what it may do (users.preferences.spamAiMode):
-//   'tag'  — a message the model calls spam gets the badge and stays in the inbox
-//   'move' — it goes to the spam folder instead, and so does what the rules call spam
-// Either way, one it is not sure about stays and carries a warning. Nothing is ever deleted.
+// Part of the advanced filter (email_accounts.advanced_spam_enabled). A message the model calls spam
+// goes to the spam folder, one it is not sure about stays and carries a warning. Nothing is ever deleted.
 
 import { query } from './db.js';
 import { getMailAiConfig } from './mailAi.js';
@@ -16,14 +13,14 @@ import { resolveSpamFolder } from '../utils/mailUtils.js';
 
 async function loadSettings(accountId) {
   const { rows } = await query(
-    `SELECT a.antispam_enabled, a.advanced_spam_enabled, a.spam_ai_enabled, a.folder_mappings, a.trusted_authserv_id, a.email_address AS account_email,
-            u.id AS owner_id, u.ai_enabled, u.preferences->>'spamEnabled' AS master, u.preferences->>'spamAiMode' AS mode
+    `SELECT a.antispam_enabled, a.advanced_spam_enabled, a.folder_mappings, a.trusted_authserv_id, a.email_address AS account_email,
+            u.id AS owner_id, u.ai_enabled, u.preferences->>'spamEnabled' AS master
      FROM email_accounts a JOIN users u ON u.id = a.user_id WHERE a.id = $1`,
     [accountId],
   );
   const row = rows[0];
-  if (!row || !row.antispam_enabled || !row.advanced_spam_enabled || !row.spam_ai_enabled || row.master === 'false' || row.ai_enabled !== true) return null;
-  return row.mode === 'tag' || row.mode === 'move' ? row : null;
+  if (!row || !row.antispam_enabled || !row.advanced_spam_enabled || row.master === 'false' || row.ai_enabled !== true) return null;
+  return row;
 }
 
 /** Called with the pipeline's result for a newly inserted message. */
@@ -51,8 +48,7 @@ export async function runSpamAiCheck(row, { imapManager }) {
   }));
   const verdict = judge(probability);
 
-  // Minutes can pass while the model thinks. The user may have switched the check off, or from
-  // moving to marking, and only a row still where it was, and still undecided, is written and moved.
+  // Minutes can pass while the model thinks. The user may have switched the check off, and only a row still where it was, and still undecided, is written and moved.
   settings = await loadSettings(row.account_id);
   if (!settings) return;
   const { rows } = await query(
@@ -82,11 +78,11 @@ async function moveToSpam(row, settings, imapManager) {
   let moved = false;
   try {
     // A message somebody has already opened does not vanish from under them.
-    if (settings.mode === 'move' && !row.is_read) {
+    if (!row.is_read) {
       const spamFolder = await resolveSpamFolder(row.account_id, settings.folder_mappings);
       const account = (await query('SELECT * FROM email_accounts WHERE id = $1', [row.account_id])).rows[0];
       // Switched off since the settings were read.
-      if (spamFolder && account?.antispam_enabled && account.advanced_spam_enabled && account.spam_ai_enabled) {
+      if (spamFolder && account?.antispam_enabled && account.advanced_spam_enabled) {
         moved = await autoMove({ ...row, owner_id: settings.owner_id, account_email: settings.account_email, advanced_spam_enabled: true },
           spamFolder, imapManager.spamMoveFacade(account), row.id);
       }

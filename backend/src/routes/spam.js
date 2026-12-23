@@ -18,7 +18,6 @@ import { classifyMessage, extractTopTokens } from '../services/spamModel.js';
 import { getModelForUser, invalidateModelCache } from '../services/spamModelStore.js';
 import { runFullRetrain } from '../services/spamScheduler.js';
 import { detectAuthservIds } from '../services/spamAuthservIds.js';
-import { SPAM_AI_MODES } from '../services/spamAiModes.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -81,7 +80,6 @@ router.get('/status', async (req, res, next) => {
     res.json({
       enabled,
       masterEnabled: prefs.spamEnabled !== false,
-      aiMode: SPAM_AI_MODES.includes(prefs.spamAiMode) ? prefs.spamAiMode : 'off',
       antispamAccounts: accounts.rows[0].n,
       modelVersion: model?.modelVersion ?? null,
       trainingRecords: model?.trainingRecords ?? 0,
@@ -90,24 +88,6 @@ router.get('/status', async (req, res, next) => {
       maturity: model?.trainingRecords >= 500
         ? 'mature' : model?.trainingRecords >= 50 ? 'fresh' : 'insufficient',
     });
-  } catch (err) { next(err); }
-});
-
-// ── PATCH /api/spam/ai-mode ─────────────────────────────────────────────────
-router.patch('/ai-mode', async (req, res, next) => {
-  try {
-    const { mode } = req.body || {};
-    if (!SPAM_AI_MODES.includes(mode)) return res.status(400).json({ error: 'Invalid mode' });
-    if (mode !== 'off') {
-      const user = await query('SELECT ai_enabled FROM users WHERE id = $1', [req.session.userId]);
-      if (user.rows[0]?.ai_enabled !== true) return res.status(403).json({ error: 'AI is not available for your account' });
-    }
-    await query(
-      `UPDATE users SET preferences = jsonb_set(COALESCE(preferences, '{}'::jsonb), '{spamAiMode}', to_jsonb($2::text))
-       WHERE id = $1`,
-      [req.session.userId, mode],
-    );
-    res.json({ aiMode: mode });
   } catch (err) { next(err); }
 });
 
