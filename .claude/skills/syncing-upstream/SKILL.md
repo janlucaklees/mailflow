@@ -7,7 +7,8 @@ description: Use when JLK's MailFlow fork has to catch up with upstream maathims
 
 JLK runs MailFlow from his own fork and maintains it himself; nothing is submitted upstream. This
 skill keeps the fork's code current with upstream. It does no changelog research: the StorageBaby
-image run (Mondays 03:00) reads upstream's changelog and bumps the host to the newest fork image.
+image run (Mondays 03:00) reads upstream's changelog. **A tag goes live by itself:** it moves the
+images' `latest`, which the host follows in its nightly update.
 Nobody watches a scheduled run: do not ask questions, decide by the rules below, and put anything
 undecided into the PR body and the final report.
 
@@ -24,7 +25,7 @@ opens PRs there unattended, and that **his merge into `main` is his approval to 
 | this skill    | `.claude/skills/syncing-upstream/SKILL.md` on `main`; the run always reads it from `origin/main`                                             |
 | allowlist     | `.claude/settings.json` on `main`; it applies to every Claude session in the clone, so it changes only through a reviewed PR                  |
 | checks        | GitHub CI (`ci.yml`, on every PR to `main` and every push to `main`) is the only check this skill uses; it never runs `mise` checks locally  |
-| images        | a tag `v<upstream version>-archive.<N>` makes `publish.yml` build `ghcr.io/janlucaklees/mailflow-{backend,frontend}:<version>-archive.<N>`     |
+| images        | a tag `v<upstream version>-archive.<N>` makes `publish.yml` build `ghcr.io/janlucaklees/mailflow-{backend,frontend}:<version>-archive.<N>` and move `latest` |
 | design notes  | `/home/jlk/Projects/mailflow-notes/`, read only, never copied into the fork                                                                   |
 
 Upstream comes in by **merge**, never rebase. Nothing is ever force-pushed.
