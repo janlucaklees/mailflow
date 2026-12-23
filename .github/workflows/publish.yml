@@ -37,12 +37,10 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository_owner }}/mailflow-backend
+          flavor: latest=false
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-            # This fork releases as v<upstream>-archive.<n>, and StorageBaby follows `latest`.
-            # Only those tags move it: a plain upstream tag would lack the fork's changes.
-            type=raw,value=latest,enable=${{ contains(github.ref_name, '-archive.') }}
 
       - name: Build and push backend
         uses: docker/build-push-action@v6
@@ -67,12 +65,10 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository_owner }}/mailflow-frontend
+          flavor: latest=false
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-            # This fork releases as v<upstream>-archive.<n>, and StorageBaby follows `latest`.
-            # Only those tags move it: a plain upstream tag would lack the fork's changes.
-            type=raw,value=latest,enable=${{ contains(github.ref_name, '-archive.') }}
 
       - name: Build and push frontend
         uses: docker/build-push-action@v6
@@ -88,3 +84,18 @@ jobs:
             VITE_BUILD_SHA=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # ── latest ──────────────────────────────────────────────────────────────
+
+      # StorageBaby follows `latest`, so it moves only once both images exist. Only this
+      # fork's v<upstream>-archive.<n> tags move it: a plain upstream tag would lack the
+      # fork's changes.
+      - name: Move latest to this release
+        if: contains(github.ref_name, '-archive.')
+        env:
+          REGISTRY: ghcr.io/${{ github.repository_owner }}
+        run: |
+          for image in mailflow-backend mailflow-frontend; do
+            docker buildx imagetools create \
+              -t "$REGISTRY/$image:latest" "$REGISTRY/$image:${GITHUB_REF_NAME#v}"
+          done
