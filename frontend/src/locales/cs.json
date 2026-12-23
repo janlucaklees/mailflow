@@ -1502,6 +1502,8 @@
       "antispamSection": "Antispam",
       "antispamEnabled": "Zapnout antispam pro tento účet",
       "antispamEnabledDesc": "Příchozí zprávy se klasifikují automaticky; spam s vysokou jistotou se přesune do složky Junk.",
+      "advancedSpamEnabled": "Pokročilý filtr spamu",
+      "advancedSpamEnabledDesc": "Faktury zaslané jako soubor HTML a odesílatele, kteří se vydávají za firmu, přesune rovnou do spamu, kontroluje i text zprávy a označuje pochybné zprávy. Vypnuto: běží jen základní filtr, bez AI.",
       "spamAiEnabled": "Kontrolovat poštu tohoto účtu pomocí AI",
       "spamAiEnabledDesc": "Zprávy, které pravidla nerozhodnou, přečte jazykový model. Co smí udělat, určíte v Nastavení → Antispam.",
       "trustedAuthservLabel": "Důvěryhodné ID Authentication-Results",

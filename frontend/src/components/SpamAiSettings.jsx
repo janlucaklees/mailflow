@@ -22,7 +22,7 @@ export default function SpamAiSettings({ mode, onModeSaved }) {
   const { t } = useTranslation();
   const isAdmin = useStore(s => !!s.user?.isAdmin);
   const addNotification = useStore(s => s.addNotification);
-  const anyAccount = useStore(s => s.accounts.some(a => a.antispam_enabled && a.spam_ai_enabled));
+  const anyAccount = useStore(s => s.accounts.some(a => a.antispam_enabled && a.advanced_spam_enabled && a.spam_ai_enabled));
   const [server, setServer] = useState(null);
   const [status, setStatus] = useState(null);
   const [busy, setBusy] = useState(false);

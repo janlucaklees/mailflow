@@ -1301,6 +1301,8 @@
       "antispamSection": "Antyspam",
       "antispamEnabled": "Włącz antyspam dla tego konta",
       "antispamEnabledDesc": "Przychodzące wiadomości są klasyfikowane automatycznie; spam o wysokiej pewności jest przenoszony do folderu Junk.",
+      "advancedSpamEnabled": "Zaawansowany filtr spamu",
+      "advancedSpamEnabledDesc": "Przenosi od razu do spamu faktury wysłane jako plik HTML i nadawców podszywających się pod firmę, sprawdza też treść wiadomości i oznacza wątpliwe. Wyłączony: działa tylko podstawowy filtr, bez AI.",
       "spamAiEnabled": "Sprawdzaj pocztę tego konta przez AI",
       "spamAiEnabledDesc": "Wiadomości, których reguły nie rozstrzygają, czyta model językowy. Co może zrobić, ustawisz w Ustawienia → Antyspam.",
       "trustedAuthservLabel": "Zaufany identyfikator Authentication-Results",

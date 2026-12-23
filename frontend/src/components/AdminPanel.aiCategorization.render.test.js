@@ -1,5 +1,6 @@
 // Render test for the switch that lets the AI server sort an account's new mail (account settings):
 // it saves with the account, shows only where categories are on, and says why when it cannot work.
+// Below it, the switches of the account's spam filter.
 //
 // Same loader hooks as AdminPanel.aiAccess.render.test.js.
 
@@ -54,7 +55,7 @@ const React = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { useStore } = await import('../store/index.js');
 const { api } = await import('../utils/api.js');
-const { mailAiApi } = await import('../utils/spamApi.js');
+const { mailAiApi, spamApi } = await import('../utils/spamApi.js');
 const AdminPanel = (await import('./AdminPanel.jsx')).default;
 
 const ACCOUNT = { id: 'a', name: 'Work', email_address: 'me@example.invalid', enabled: true, color: '#6366f1',
@@ -79,6 +80,7 @@ beforeEach(() => {
   api.tagDefinitions = async () => [];
   api.updateAccount = async (id, data) => { saved.push([id, data]); return { ...ACCOUNT, ...data }; };
   mailAiApi.getStatus = async () => status;
+  spamApi.getAuthservIds = async () => null;
 });
 afterEach(() => React.act(async () => root.unmount()));
 
@@ -116,5 +118,33 @@ describe('Account: sorting new mail with AI', () => {
     await React.act(async () => root.unmount());
     await open({ categorization_enabled: false }, { categorizationEnabled: true });
     assert.notEqual(toggle(), null);
+  });
+});
+
+describe('Account: advanced spam filter', () => {
+  const spamSwitch = (name) => document.querySelector(`[role="switch"][aria-label="admin.accounts.${name}"]`);
+
+  test('is one switch below antispam, saved with the account, and leaves AI off', async () => {
+    await open({ antispam_enabled: true });
+    assert.equal(spamSwitch('advancedSpamEnabled').getAttribute('aria-checked'), 'false');
+    assert.equal(spamSwitch('spamAiEnabled'), null, 'AI is offered only with the advanced filter');
+    await React.act(async () => spamSwitch('advancedSpamEnabled').click());
+    assert.equal(spamSwitch('spamAiEnabled').getAttribute('aria-checked'), 'false');
+    await React.act(async () => button('admin.accounts.saveChanges').click());
+    assert.equal(saved[0][1].advanced_spam_enabled, true);
+    assert.equal(saved[0][1].spam_ai_enabled, false);
+  });
+
+  test('can be switched off, with antispam left on', async () => {
+    await open({ antispam_enabled: true, advanced_spam_enabled: true });
+    await React.act(async () => spamSwitch('advancedSpamEnabled').click());
+    await React.act(async () => button('admin.accounts.saveChanges').click());
+    assert.equal(saved[0][1].advanced_spam_enabled, false);
+    assert.equal(saved[0][1].antispam_enabled, true);
+  });
+
+  test('is not offered without antispam', async () => {
+    await open({ antispam_enabled: false });
+    assert.equal(spamSwitch('advancedSpamEnabled'), null);
   });
 });

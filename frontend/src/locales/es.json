@@ -1285,6 +1285,8 @@
       "antispamSection": "Antispam",
       "antispamEnabled": "Habilitar antispam para esta cuenta",
       "antispamEnabledDesc": "Los mensajes entrantes se clasifican automáticamente; el spam de alta confianza se mueve a la carpeta Junk.",
+      "advancedSpamEnabled": "Filtro de spam avanzado",
+      "advancedSpamEnabledDesc": "Mueve directamente a spam las facturas enviadas como archivo HTML y los remitentes que se hacen pasar por una empresa, revisa también el texto del mensaje y marca los dudosos. Desactivado: solo funciona el filtro básico, sin IA.",
       "spamAiEnabled": "Comprobar el correo de esta cuenta con IA",
       "spamAiEnabledDesc": "Un modelo de lenguaje lee los mensajes que las reglas no pueden resolver. Lo que puede hacer se define en Ajustes → Antispam.",
       "trustedAuthservLabel": "ID Authentication-Results de confianza",

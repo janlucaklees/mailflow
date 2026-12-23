@@ -134,9 +134,9 @@ describe('AI check in the antispam settings', () => {
 
   test('says when no account takes part', async () => {
     const hint = /spam\.ai\.noAccount/;
-    await show(false, { mode: 'tag', accounts: [{ antispam_enabled: true }, { spam_ai_enabled: true }] });
+    await show(false, { mode: 'tag', accounts: [{ antispam_enabled: true, spam_ai_enabled: true }, { antispam_enabled: true, advanced_spam_enabled: true }] });
     assert.match(document.body.textContent, hint);
-    await show(false, { mode: 'tag', accounts: [{ antispam_enabled: true, spam_ai_enabled: true }] });
+    await show(false, { mode: 'tag', accounts: [{ antispam_enabled: true, advanced_spam_enabled: true, spam_ai_enabled: true }] });
     assert.doesNotMatch(document.body.textContent, hint);
     await show(false);
     assert.doesNotMatch(document.body.textContent, hint);
@@ -148,7 +148,7 @@ test('the badge warns about an unsure message in the inbox, and only there', asy
     const host = document.createElement('div');
     const badgeRoot = createRoot(host);
     await act(async () => {
-      useStore.setState({ accounts: [{ id: 'a' }, { id: 'b', folder_mappings: { inbox: 'Eingang' } }] });
+      useStore.setState({ accounts: [{ id: 'a', advanced_spam_enabled: true }, { id: 'b', advanced_spam_enabled: true, folder_mappings: { inbox: 'Eingang' } }, { id: 'c' }] });
       badgeRoot.render(React.createElement(SpamBadge, { message: { account_id: 'a', folder: 'INBOX', spam_score_ml: 0.5, ...message } }));
     });
     const { textContent } = host;
@@ -159,6 +159,8 @@ test('the badge warns about an unsure message in the inbox, and only there', asy
   assert.equal(await badge({ spam_verdict: 'unsure', account_id: 'b', folder: 'Eingang' }), 'spam.unsureLabel');
   assert.equal(await badge({ spam_verdict: 'unsure', folder: 'Sent' }), '');
   assert.equal(await badge({ spam_verdict: 'unsure', spam_user_override: 'ham' }), '');
+  assert.equal(await badge({ spam_verdict: 'unsure', account_id: 'c' }), '', 'not without the advanced filter');
+  assert.equal(await badge({ spam_verdict: 'spam', account_id: 'c' }), 'spam.badgeLabel 50%');
   assert.equal(await badge({ spam_verdict: 'ham' }), '');
   assert.equal(await badge({ spam_verdict: 'spam', folder: 'Junk' }), 'spam.badgeLabel 50%');
 });

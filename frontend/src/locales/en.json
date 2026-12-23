@@ -1285,6 +1285,8 @@
       "antispamSection": "Antispam",
       "antispamEnabled": "Enable antispam for this account",
       "antispamEnabledDesc": "Incoming messages are classified automatically; high-confidence spam is moved to the Junk folder.",
+      "advancedSpamEnabled": "Advanced spam filter",
+      "advancedSpamEnabledDesc": "Moves invoices sent as an HTML file and senders posing as a company straight to spam, checks the text of a message as well, and marks doubtful ones. Off: only the basic filter runs, without AI.",
       "spamAiEnabled": "Check this account's mail with AI",
       "spamAiEnabledDesc": "A language model reads the messages the rules cannot settle. What it may do is set under Settings → Antispam.",
       "trustedAuthservLabel": "Trusted Authentication-Results ID",

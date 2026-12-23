@@ -26,6 +26,7 @@ function messageRow(overrides = {}) {
     owner_id: USER_ID,
     account_email: 'user@example.com',
     antispam_enabled: 1,
+    advanced_spam_enabled: true,
     folder_mappings: { spam: 'Junk' },
     folder: 'INBOX',
     uid: 100,

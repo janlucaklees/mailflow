@@ -1202,6 +1202,8 @@
       "antispamSection": "Antispam",
       "antispamEnabled": "Antispam für dieses Konto aktivieren",
       "antispamEnabledDesc": "Eingehende Nachrichten werden automatisch klassifiziert; Spam mit hoher Konfidenz wird in den Junk-Ordner verschoben.",
+      "advancedSpamEnabled": "Advanced Spam-Filter",
+      "advancedSpamEnabledDesc": "Verschiebt Rechnungen als HTML-Datei und Absender, die sich als Firma ausgeben, direkt in den Spam, prüft auch den Text der E-Mail und markiert Zweifelhaftes. Aus: Nur der einfache Filter läuft, ohne KI.",
       "spamAiEnabled": "E-Mails dieses Kontos per KI prüfen",
       "spamAiEnabledDesc": "Nachrichten, die die Regeln nicht klären, liest ein Sprachmodell. Was es darf, legst du unter Einstellungen → Antispam fest.",
       "trustedAuthservLabel": "Vertrauenswürdige Authentication-Results-ID",

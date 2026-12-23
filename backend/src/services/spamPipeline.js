@@ -11,6 +11,9 @@
 //   0. claim checks (spamClaims.js) — a decisive one settles it: spam, and movable at
 //      any training level
 //
+// Layer 0, the second look, known senders, moving all spam and the model belong to the advanced
+// filter (email_accounts.advanced_spam_enabled). Without it the other layers run on their own.
+//
 // A message is classified twice: when its row is inserted, which is before its body is
 // fetched, and again (`recheck`) once the body is there. Whatever is still open after
 // that can go to the model (spamAiTask.js).
@@ -119,7 +122,7 @@ const round = (n, places = 3) => Math.round(n * 10 ** places) / 10 ** places;
 export async function classifyAndTagMessage(messageId, opts = {}) {
   const data = await query(`
     SELECT m.*, a.user_id AS owner_id, a.email_address AS account_email,
-           a.antispam_enabled, a.folder_mappings, a.trusted_authserv_id,
+           a.antispam_enabled, a.advanced_spam_enabled, a.folder_mappings, a.trusted_authserv_id,
            u.preferences->>'spamEnabled' AS master_spam_enabled,
            u.preferences->'spam_thresholds' AS spam_thresholds,
            u.preferences->>'spamAiMode' AS spam_ai_mode
@@ -140,10 +143,12 @@ export async function classifyAndTagMessage(messageId, opts = {}) {
     return { skipped: row.master_spam_enabled === 'false' ? 'spam_disabled' : 'antispam_disabled' };
   }
 
+  const advanced = Boolean(row.advanced_spam_enabled);
+  if (opts.recheck && !advanced) return { skipped: 'advanced_disabled' };
   if (opts.recheck && (!row.spam_analyzed_at || row.spam_verdict === 'spam')) return { skipped: 'no_recheck' };
   const headers = opts.recheck ? (row.spam_details?.headers || {}) : (opts.headers || []);
-  const knownSender = await isKnownSender(row);
-  const replyTo = Array.isArray(row.reply_to) ? row.reply_to[0]?.email : null;
+  const knownSender = advanced && await isKnownSender(row);
+  const replyTo = advanced && Array.isArray(row.reply_to) ? row.reply_to[0]?.email : null;
 
   const attachments = Array.isArray(row.attachments) ? row.attachments : [];
   const msg = {
@@ -190,7 +195,7 @@ export async function classifyAndTagMessage(messageId, opts = {}) {
     method = 'blended';
   }
 
-  const claims = isInbox(row)
+  const claims = advanced && isInbox(row)
     ? checkClaims(msg, { knownSender, mailingList: hasMailingListHeaders(headers) })
     : [];
   const decisive = claims.some(claim => claim.decisive);
@@ -212,10 +217,10 @@ export async function classifyAndTagMessage(messageId, opts = {}) {
   // Auto-move ONLY on very high confidence AND with a configured spam folder, unless the user
   // asked for spam to be moved: then everything called spam leaves the inbox.
   // Computed before `details` so the deferred intent is recorded alongside the verdict.
-  const confident = verdict === 'spam' && (decisive || (row.spam_ai_mode === 'move' && isInbox(row))
+  const confident = verdict === 'spam' && (decisive || (advanced && row.spam_ai_mode === 'move' && isInbox(row))
     || (blended >= autoMoveThreshold && mlActive));
   const spamFolder = confident
-    ? row.folder_mappings?.spam || await resolveSpamFolder(row.account_id, row.folder_mappings)
+    ? row.folder_mappings?.spam || (advanced ? await resolveSpamFolder(row.account_id, row.folder_mappings) : null)
     : null;
   const wouldAutoMove = confident && Boolean(spamFolder) && row.folder !== spamFolder;
 
