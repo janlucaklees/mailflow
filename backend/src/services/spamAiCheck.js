@@ -8,11 +8,11 @@ import { readableMail } from './mailAiText.js';
 import { parseAuthResults } from './spamParser.js';
 import { attachmentsWithContained, BLOCK, NOTICE } from './attachmentExtensions.js';
 
-// Measured with d3-mini on 115 made-up and 152 real mails. They belong to this model and to the
-// wording of QUESTION. Newsletters the reader wants reached 0.95 as advertising, other real mail 0.84.
-export const SPAM_FROM = 0.9;
-export const ADS_FROM = 0.97;
-export const UNSURE_FROM = 0.5;
+// Measured with d3-mini on 115 made-up mails and two samples of real mail. They belong to this model and to the
+// wording of QUESTION. Newsletters the reader wants reached 0.95 as advertising, real mail with a
+// risky attachment 0.80. Bills, receipts and login links are common between 0.5 and 0.75.
+export const SPAM_FROM = { malware: 0.85, phishing: 0.9, scam: 0.9, ads: 0.97 };
+export const UNSURE_FROM = 0.75;
 // The server refuses more than 4,096 tokens. With this length and the ones below, a message that is
 // full of emoji everywhere still fits.
 const MAX_TEXT_CHARS = 1800;
@@ -98,6 +98,6 @@ export async function askAboutSpam(email, options) {
 
 /** @returns {'spam'|'unsure'|'ham'} */
 export function judge({ probability, kind }) {
-  if (probability >= (kind === 'ads' ? ADS_FROM : SPAM_FROM)) return 'spam';
+  if (probability >= SPAM_FROM[kind]) return 'spam';
   return probability >= UNSURE_FROM ? 'unsure' : 'ham';
 }

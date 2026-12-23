@@ -309,10 +309,10 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
   });
 
   it('leaves a message the model is not sure about in the inbox, with a warning', async () => {
-    spamProbability = 0.7;
+    spamProbability = 0.8;
     const id = await arrive();
     await askModel();
-    const unsure = { folder: 'INBOX', spam_verdict: 'unsure', spam_details: { ai: { probability: 0.7 } } };
+    const unsure = { folder: 'INBOX', spam_verdict: 'unsure', spam_details: { ai: { probability: 0.8 } } };
     expect(await read(id)).toMatchObject(unsure);
     expect(facade.moveMessage).not.toHaveBeenCalled();
   });
