@@ -48,10 +48,6 @@
       "Read(//home/jlk/Projects/mailflow-notes/**)"
     ],
     "deny": [
-      "Read(**/.env)",
-      "Read(**/.env.*)",
-      "Read(**/*.sops.yaml)",
-      "Bash(sops *)",
       "Bash(docker *)",
       "Bash(npm *)",
       "Bash(npx *)",
