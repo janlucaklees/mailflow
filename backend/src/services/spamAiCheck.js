@@ -8,9 +8,10 @@ import { readableMail } from './mailAiText.js';
 import { parseAuthResults } from './spamParser.js';
 import { attachmentsWithContained, BLOCK, NOTICE } from './attachmentExtensions.js';
 
-// Measured with d3-mini on 115 made-up mails, where no real one came above 0.78. They belong to
-// this model and to the wording of QUESTION.
-export const SPAM_FROM = 0.85;
+// Measured with d3-mini on 115 made-up and 152 real mails. They belong to this model and to the
+// wording of QUESTION. Newsletters the reader wants reached 0.95 as advertising, other real mail 0.84.
+export const SPAM_FROM = 0.9;
+export const ADS_FROM = 0.97;
 export const UNSURE_FROM = 0.5;
 // The server refuses more than 4,096 tokens. With this length and the ones below, a message that is
 // full of emoji everywhere still fits.
@@ -84,18 +85,19 @@ export function describeEmail(row, { headers = {}, trustedAuthservId = null } = 
   return `${facts.filter(Boolean).join('\n')}\n\n${mail.text || start(row.snippet, 300)}`;
 }
 
-/** @returns {Promise<number>} the probability that the email is spam */
+/** @returns {Promise<{probability: number, kind: string}>} how likely it is spam, and what kind most likely */
 export async function askAboutSpam(email, options) {
   const ask = (state) => askDecisions({ state, questions: { spam: QUESTION } }, options);
   const { spam } = await ask(email).catch((err) => {
     if (err.retryable !== false || email.length <= REFUSED_CHARS) throw err;
     return ask(email.slice(0, REFUSED_CHARS));
   });
-  return 1 - spam.ok;
+  const { ok, ...kinds } = spam;
+  return { probability: 1 - ok, kind: Object.keys(kinds).reduce((a, b) => (kinds[b] > kinds[a] ? b : a)) };
 }
 
 /** @returns {'spam'|'unsure'|'ham'} */
-export function judge(probability) {
-  if (probability >= SPAM_FROM) return 'spam';
+export function judge({ probability, kind }) {
+  if (probability >= (kind === 'ads' ? ADS_FROM : SPAM_FROM)) return 'spam';
   return probability >= UNSURE_FROM ? 'unsure' : 'ham';
 }

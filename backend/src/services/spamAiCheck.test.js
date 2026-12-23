@@ -92,7 +92,7 @@ describe('describeEmail', () => {
 
 it('counts every kind of spam together', async () => {
   askDecisions.mockResolvedValueOnce({ spam: { phishing: 0.5, malware: 0.2, scam: 0.05, ads: 0, ok: 0.25 } });
-  expect(await askAboutSpam('the mail')).toBe(0.75);
+  expect(await askAboutSpam('the mail')).toEqual({ probability: 0.75, kind: 'phishing' });
   expect(askDecisions.mock.calls[0][0].state).toBe('the mail');
   expect(Object.keys(askDecisions.mock.calls[0][0].questions.spam.criteria)).toEqual(['phishing', 'malware', 'scam', 'ads', 'ok']);
 });
@@ -100,7 +100,7 @@ it('counts every kind of spam together', async () => {
 it('asks again in short when the server refuses the message, but not when it is only busy', async () => {
   const answer = { spam: { phishing: 1, malware: 0, scam: 0, ads: 0, ok: 0 } };
   askDecisions.mockReset().mockRejectedValueOnce(Object.assign(new Error('too large'), { retryable: false })).mockResolvedValueOnce(answer);
-  expect(await askAboutSpam('𒀀'.repeat(3000))).toBe(1);
+  expect((await askAboutSpam('𒀀'.repeat(3000))).probability).toBe(1);
   expect(askDecisions.mock.calls[1][0].state).toHaveLength(1400);
 
   askDecisions.mockReset().mockRejectedValueOnce(Object.assign(new Error('busy'), { retryable: true }));
@@ -108,5 +108,7 @@ it('asks again in short when the server refuses the message, but not when it is 
   expect(askDecisions).toHaveBeenCalledTimes(1);
 });
 
-it.each([[1, 'spam'], [0.85, 'spam'], [0.849, 'unsure'], [0.5, 'unsure'], [0.499, 'ham'], [0, 'ham']])(
-  'judges a probability of %s as %s', (probability, expected) => { expect(judge(probability)).toBe(expected); });
+it.each([
+  [1, 'phishing', 'spam'], [0.9, 'scam', 'spam'], [0.899, 'phishing', 'unsure'], [0.5, 'malware', 'unsure'], [0.499, 'scam', 'ham'],
+  [0.97, 'ads', 'spam'], [0.969, 'ads', 'unsure'], [0.499, 'ads', 'ham'],
+])('judges %s with %s ahead as %s', (probability, kind, expected) => { expect(judge({ probability, kind })).toBe(expected); });

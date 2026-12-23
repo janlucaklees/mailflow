@@ -72,11 +72,11 @@ export async function runSpamAiCheck(row, { imapManager }) {
   // The user may have added the sender to the contacts while it waited.
   if (await isKnownSender(row, settings)) return;
 
-  const probability = await askAboutSpam(describeEmail(row, {
+  const answer = await askAboutSpam(describeEmail(row, {
     headers: details.headers || {},
     trustedAuthservId: normalizeAuthservId(settings.trusted_authserv_id),
   }));
-  const verdict = judge(probability);
+  const verdict = judge(answer);
 
   // Minutes can pass while the model thinks. The user may have switched the filter off, and only a
   // row that is still where it was, and that nobody has judged, is written and moved.
@@ -89,8 +89,8 @@ export async function runSpamAiCheck(row, { imapManager }) {
      WHERE id = $1 AND spam_user_override IS NULL
        AND folder = $5 AND uid = $6 AND is_deleted = false
      RETURNING *`,
-    [row.id, verdict, probability,
-      JSON.stringify({ method: 'ai', ai: { probability, verdict, ...(verdict === 'spam' ? { movePending: true } : {}) } }),
+    [row.id, verdict, answer.probability,
+      JSON.stringify({ method: 'ai', ai: { ...answer, verdict, ...(verdict === 'spam' ? { movePending: true } : {}) } }),
       row.folder, row.uid],
   );
   const current = rows[0];
