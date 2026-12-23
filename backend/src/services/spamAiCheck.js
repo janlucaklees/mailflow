@@ -41,12 +41,15 @@ const FILE_KINDS = [
   [NOTICE, 'archive'],
   [BLOCK, 'program'],
 ];
-function describeFile(file) {
-  const name = file?.filename || file?.name || file?.type || 'unnamed';
-  const extension = /\.([a-z0-9-]+)\s*$/i.exec(name)?.[1].toLowerCase();
-  const kind = extension ? FILE_KINDS.find(([extensions]) => extensions.has(extension))?.[1]
+const nameOf = (file) => file?.filename || file?.name || file?.type || 'unnamed';
+function fileKind(file) {
+  const extension = /\.([a-z0-9-]+)\s*$/i.exec(nameOf(file))?.[1].toLowerCase();
+  return extension ? FILE_KINDS.find(([extensions]) => extensions.has(extension))?.[1]
     : /^(text\/html|application\/xhtml\+xml)/i.test(file?.type || '') && 'web page';
-  return `${bothEnds(name, 40)}${kind ? ` (${kind})` : ''}`;
+}
+function describeFile(file) {
+  const kind = fileKind(file);
+  return `${bothEnds(nameOf(file), 40)}${kind ? ` (${kind})` : ''}`;
 }
 
 // One field, one line: a line break in a subject must not pass for the next field.
@@ -63,7 +66,8 @@ export function describeEmail(row, { headers = {}, trustedAuthservId = null } = 
   const from = String(row.from_email || '');
   const replyTo = Array.isArray(row.reply_to) ? row.reply_to[0]?.email : null;
   const auth = trustedAuthservId ? parseAuthResults(headers, { trustedAuthservIds: trustedAuthservId }) : null;
-  const attachments = attachmentsWithContained(row.attachments);
+  // The telling ones first, so that harmless files cannot push them off the list.
+  const attachments = attachmentsWithContained(row.attachments).sort((a, b) => Boolean(fileKind(b)) - Boolean(fileKind(a)));
   const more = attachments.length - MAX_ATTACHMENTS;
   const mail = readableMail(row, { maxChars: MAX_TEXT_CHARS });
   const facts = [

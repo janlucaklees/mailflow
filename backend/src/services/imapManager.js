@@ -2884,7 +2884,8 @@ async function fetchArrivals(client, toFolder, uidNext) {
 // would then reach (#665). So the message is FETCHed before the move and found among the
 // destination's arrivals afterwards, on the same session (pairMovedCopies).
 // With expectRow, a row of the messages table, resolves false, having moved nothing, when the uid no
-// longer holds that row's message (see isRowsMessage).
+// longer holds that row's message (see isRowsMessage) or somebody has read it: only the spam filter
+// passes it, and what it moves must not vanish from under a reader.
 async function moveOneUid(client, uid, fromFolder, toFolder, { expectRow } = {}) {
   const follow = !client.capabilities?.has('UIDPLUS');
   let result;
@@ -2893,10 +2894,10 @@ async function moveOneUid(client, uid, fromFolder, toFolder, { expectRow } = {})
   const lock = await client.getMailboxLock(fromFolder);
   try {
     if (expectRow) {
-      const copies = await fetchCopies(client, String(uid), { ...COPY_IDENTITY, internalDate: true });
+      const copies = await fetchCopies(client, String(uid), { ...COPY_IDENTITY, internalDate: true, flags: true });
       if (!copies) throw new Error('the message could not be checked before the move');
       const copy = copies.get(Number(uid));
-      if (!copy || !isRowsMessage(expectRow, copy)) return false;
+      if (!copy || !isRowsMessage(expectRow, copy) || copy.flags?.has('\\Seen')) return false;
     }
     if (follow) {
       uidNext = await uidNextOf(client, toFolder);

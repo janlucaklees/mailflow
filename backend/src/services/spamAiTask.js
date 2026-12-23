@@ -9,7 +9,7 @@ import { getMailAiConfig } from './mailAi.js';
 import { enqueueMailAiJob, registerMailAiTask } from './mailAiQueue.js';
 import { askAboutSpam, describeEmail, judge } from './spamAiCheck.js';
 import { autoMove } from './spamPipeline.js';
-import { normalizeAuthservId } from './spamParser.js';
+import { normalizeAuthservId, parseAuthResults } from './spamParser.js';
 import { resolveSpamFolder } from '../utils/mailUtils.js';
 
 async function loadSettings(accountId) {
@@ -49,14 +49,23 @@ async function isKnownSender(row, userId) {
   return rows[0]?.known === true;
 }
 
+// Mail to oneself is short and odd, and the model takes it for spam. Blackmail and fake invoices use
+// the reader's own address too, but then the sender check fails where the account has one.
+function isOwnMail(row, settings) {
+  if (String(row.from_email || '').toLowerCase() !== String(settings.account_email || '').toLowerCase()) return false;
+  const { dmarc, spf } = parseAuthResults(row.spam_details?.headers || {},
+    { trustedAuthservIds: normalizeAuthservId(settings.trusted_authserv_id) });
+  return dmarc !== 'fail' && (dmarc === 'pass' || spf !== 'fail');
+}
+
+const isExempt = async (row, settings) => isOwnMail(row, settings) || await isKnownSender(row, settings.owner_id);
+
 /** Called with the basic filter's result for a newly inserted message. */
 export async function queueSpamAiCheck(messageId, result) {
   if (!result?.open || !(await getMailAiConfig())) return;
-  const { rows: [row] } = await query('SELECT account_id, folder, from_email FROM messages WHERE id = $1', [messageId]);
+  const { rows: [row] } = await query('SELECT account_id, folder, from_email, spam_details FROM messages WHERE id = $1', [messageId]);
   const settings = row && await loadSettings(row.account_id);
-  if (!settings || !isInbox(row, settings)
-      || String(row.from_email || '').toLowerCase() === String(settings.account_email || '').toLowerCase()
-      || await isKnownSender(row, settings.owner_id)) return;
+  if (!settings || !isInbox(row, settings) || await isExempt(row, settings)) return;
   await enqueueMailAiJob('spam', messageId);
 }
 
@@ -70,6 +79,8 @@ export async function runSpamAiCheck(row, { imapManager }) {
     if (details.ai.movePending) await moveToSpam(row, settings, imapManager);
     return;
   }
+  // The user may have added the sender to the contacts while it waited.
+  if (await isExempt(row, settings)) return;
 
   const probability = await askAboutSpam(describeEmail(row, {
     headers: details.headers || {},

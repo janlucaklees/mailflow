@@ -137,6 +137,7 @@ function connectionTo(server) {
           uid,
           size: c.size ?? 100,
           ...(query.internalDate ? { internalDate: c.internalDate } : {}),
+          ...(query.flags ? { flags: new Set(c.flags) } : {}),
           envelope: { messageId: c.messageId, subject: c.subject, from: [{ address: c.from ?? 'sender@example.com' }], date: new Date('2026-10-01T10:00:00Z') },
         };
       }
@@ -320,6 +321,13 @@ describe('move on a server without MOVE, when the COPY succeeds', () => {
     const date = new Date('2026-10-01T10:00:00Z');
     server.content.set('INBOX:6', { from: 'a@example.com', internalDate: date });
     await expect(mgr.moveMessage(acct, 6, 'INBOX', 'Archive', { expectRow: { message_id: null, date, from_email: 'a@example.com' } })).resolves.toBe(2);
+  });
+
+  it('with expectRow, moves nothing that somebody has read meanwhile', async () => {
+    const expectRow = { message_id: '<inbox-5@example.com>' };
+    server.content.set('INBOX:5', { messageId: expectRow.message_id, flags: ['\\Seen'] });
+    await expect(mgr.moveMessage(acct, 5, 'INBOX', 'Archive', { expectRow })).resolves.toBe(false);
+    expect(server.folders.INBOX.uids).toEqual([4, 5, 6]);
   });
 
   it('with expectRow, moves nothing when the uid holds another message or none', async () => {

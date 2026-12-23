@@ -154,6 +154,24 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
     expect(asked).toEqual([]);
   });
 
+  it('does ask when the sender check says the own address is forged', async () => {
+    await db(`UPDATE email_accounts SET trusted_authserv_id = 'mx.test'`);
+    const id = await arrive({ from_email: 'me@example.org' }, { 'authentication-results': 'mx.test; spf=fail; dmarc=fail' });
+    await arrive({ from_email: 'me@example.org' }, { 'authentication-results': 'mx.test; spf=pass; dmarc=pass' });
+    await askModel();
+    expect(asked).toHaveLength(1);
+    expect((await read(id)).folder).toBe('Junk');
+  });
+
+  it('does not ask about a sender who became a contact while the message waited', async () => {
+    const id = await arrive();
+    const [book] = await db("INSERT INTO address_books (user_id, name) VALUES ($1, 'Personal') RETURNING id", [user.id]);
+    await db(`INSERT INTO contacts (address_book_id, user_id, uid, primary_email, emails, is_auto) VALUES ($1, $2, 'c', 'x@foo.example', '[]', false)`, [book.id, user.id]);
+    await askModel();
+    expect(asked).toEqual([]);
+    expect((await read(id)).folder).toBe('INBOX');
+  });
+
   it('spares a contact, but not one MailFlow collected by itself', async () => {
     const [book] = await db("INSERT INTO address_books (user_id, name) VALUES ($1, 'Personal') RETURNING id", [user.id]);
     const contact = (address, auto) => db(

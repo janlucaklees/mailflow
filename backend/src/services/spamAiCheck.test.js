@@ -62,7 +62,12 @@ describe('describeEmail', () => {
     expect(files({ filename: 'Rechnung.HTM' }, { filename: 'scan.svg' }, { filename: 'order.zip' }, { filename: 'a.pdf.exe' }, { filename: 'b.pdf' }))
       .toBe('Rechnung.HTM (web page), scan.svg (SVG image that can hold a web page), order.zip (archive), a.pdf.exe (program), b.pdf');
     expect(files({ type: 'text/html' })).toBe('text/html (web page)');
-    expect(files({ filename: 'm.eml', contains: [{ filename: 'invoice.html' }] })).toBe('m.eml, invoice.html (web page)');
+    expect(files({ filename: 'm.eml', contains: [{ filename: 'invoice.html' }] })).toBe('invoice.html (web page), m.eml');
+  });
+
+  it('does not let harmless files push a telling one off the list', () => {
+    const attachments = [...Array.from({ length: 9 }, (_, i) => ({ filename: `${i}.pdf` })), { filename: 'invoice.html' }];
+    expect(describeEmail({ ...row, attachments })).toContain('Attachments: invoice.html (web page), 0.pdf, 1.pdf');
   });
 
   it('falls back to the preview while there is no text', () => {

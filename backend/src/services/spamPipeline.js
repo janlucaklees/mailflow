@@ -264,7 +264,7 @@ async function moveIfUnchanged(row, spamFolder, imap, messageId, byAi) {
       { id: row.account_id, email_address: row.account_email },
       row.uid, row.folder, spamFolder, { expectRow: row },
     );
-    // Another message, or none, is at that uid by now. The next sync puts the row right.
+    // Another message, or none, is at that uid by now, or it was read. The next sync puts the row right.
     if (newUid === false) return false;
     if (newUid != null) {
       const deletedRows = await query(
