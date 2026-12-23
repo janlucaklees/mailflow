@@ -87,7 +87,7 @@ async function moveToSpam(row, settings, imapManager) {
       const account = (await query('SELECT * FROM email_accounts WHERE id = $1', [row.account_id])).rows[0];
       // Switched off since the settings were read.
       if (spamFolder && account?.antispam_enabled && account.advanced_spam_enabled && account.spam_ai_enabled) {
-        moved = await autoMove({ ...row, owner_id: settings.owner_id, account_email: settings.account_email },
+        moved = await autoMove({ ...row, owner_id: settings.owner_id, account_email: settings.account_email, advanced_spam_enabled: true },
           spamFolder, imapManager.spamMoveFacade(account), row.id);
       }
     }

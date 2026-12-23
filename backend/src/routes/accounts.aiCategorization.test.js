@@ -57,6 +57,7 @@ describe('PUT /api/accounts/:id ai_categorization_enabled', () => {
 
   it('rejects a nonboolean without a write', async () => {
     expect((await put({ ai_categorization_enabled: 'yes' })).status).toBe(400);
+    expect((await put({ advanced_spam_enabled: null })).status).toBe(400);
     expect(query.mock.calls.some(([q]) => /^UPDATE email_accounts/.test(q))).toBe(false);
   });
 

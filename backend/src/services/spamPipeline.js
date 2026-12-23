@@ -153,7 +153,7 @@ export async function classifyAndTagMessage(messageId, opts = {}) {
   const attachments = Array.isArray(row.attachments) ? row.attachments : [];
   const msg = {
     subject: row.subject || '',
-    body: row.body_text || (row.body_html ? cleanText(row.body_html.slice(0, MAX_HTML_CHARS)) : ''),
+    body: row.body_text || (advanced && row.body_html ? cleanText(row.body_html.slice(0, MAX_HTML_CHARS)) : ''),
     bodyHtml: row.body_html || '',
     from: row.from_email ? `<${row.from_email}>` : null,
     fromName: row.from_name || '',
@@ -314,7 +314,7 @@ async function autoMove(row, spamFolder, imap, messageId) {
 
 async function moveIfUnchanged(row, spamFolder, imap, messageId) {
   // Moves wait for each other. Meanwhile the user, a rule or another look at the same message may
-  // have moved or judged it. Nor does a message vanish once it was shown: new inbox mail is held
+  // have moved or judged it, or the filter that judged it may have been switched off. Nor does a message vanish once it was shown: new inbox mail is held
   // back while it is checked (newMailHold.js), and only then may it go. It stays hidden for the
   // move, or it would appear and be gone. Mail in other folders is never held back; only the look
   // at its arrival moves that.
@@ -324,8 +324,10 @@ async function moveIfUnchanged(row, spamFolder, imap, messageId) {
      WHERE m.id = old.id AND m.folder = $2 AND m.uid = $3 AND m.is_deleted = false
        AND m.spam_user_override IS NULL AND m.spam_verdict = 'spam' AND NOT m.is_read
        AND (old.held_until > NOW() OR m.folder <> 'INBOX')
+       AND EXISTS (SELECT 1 FROM email_accounts a WHERE a.id = m.account_id
+         AND a.antispam_enabled AND (a.advanced_spam_enabled OR NOT $5::boolean))
      RETURNING old.held_until AS held_before`,
-    [messageId, row.folder, row.uid, MOVE_HOLD_MS],
+    [messageId, row.folder, row.uid, MOVE_HOLD_MS, Boolean(row.advanced_spam_enabled)],
   );
   if (!current.rows.length) return false;
   const heldBefore = current.rows[0].held_before;

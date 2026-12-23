@@ -133,6 +133,21 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
     expect((await read(await arrive(HTML_INVOICE))).folder).toBe('Junk');
   });
 
+  it('does not move a message once the advanced filter is off, though its move was waiting', async () => {
+    facade.oneMoveAtATime = async (move) => {
+      await db('UPDATE email_accounts SET advanced_spam_enabled = false');
+      return move();
+    };
+    try {
+      expect(await read(await arrive(HTML_INVOICE))).toMatchObject({ folder: 'INBOX', spam_verdict: 'spam' });
+      await db('UPDATE email_accounts SET advanced_spam_enabled = true');
+      const id = await arrive();
+      await askModel();
+      expect(await read(id)).toMatchObject({ folder: 'INBOX', spam_verdict: 'spam', spam_details: { method: 'ai' } });
+    } finally { delete facade.oneMoveAtATime; }
+    expect(facade.moveMessage).not.toHaveBeenCalled();
+  });
+
   it('starts switched on where antispam was already on, and off elsewhere', async () => {
     await db('ALTER TABLE email_accounts DROP COLUMN advanced_spam_enabled');
     await db("INSERT INTO email_accounts (user_id, name, email_address) VALUES ($1, 'b', 'b@example.org')", [user.id]);

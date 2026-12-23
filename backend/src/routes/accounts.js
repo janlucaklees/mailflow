@@ -277,6 +277,9 @@ router.put('/:id', async (req, res) => {
   if ('ai_categorization_enabled' in updates && typeof updates.ai_categorization_enabled !== 'boolean') {
     return res.status(400).json({ error: 'ai_categorization_enabled must be a boolean' });
   }
+  if ('advanced_spam_enabled' in updates && typeof updates.advanced_spam_enabled !== 'boolean') {
+    return res.status(400).json({ error: 'advanced_spam_enabled must be a boolean' });
+  }
   if ('archive_granularity' in updates && !ARCHIVE_GRANULARITIES.includes(updates.archive_granularity)) {
     return res.status(400).json({ error: `archive_granularity must be one of ${ARCHIVE_GRANULARITIES.join(', ')}` });
   }
