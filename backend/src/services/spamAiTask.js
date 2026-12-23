@@ -1,13 +1,14 @@
-// The 'spam' task of the mail AI queue: messages the rules left open are put to the model.
+// The advanced spam filter (email_accounts.advanced_spam_enabled), the 'spam' task of the mail AI
+// queue: new inbox mail that the basic filter (spamPipeline.js) left there is put to the model.
 //
-// Part of the advanced filter (email_accounts.advanced_spam_enabled). A message the model calls spam
-// goes to the spam folder, one it is not sure about stays and carries a warning. Nothing is ever deleted.
+// The model alone decides. What it calls spam goes to the spam folder, what it is not sure about
+// stays and carries a warning. Nothing is ever deleted.
 
 import { query } from './db.js';
 import { getMailAiConfig } from './mailAi.js';
 import { enqueueMailAiJob, registerMailAiTask } from './mailAiQueue.js';
 import { askAboutSpam, describeEmail, judge } from './spamAiCheck.js';
-import { autoMove, isInbox } from './spamPipeline.js';
+import { autoMove } from './spamPipeline.js';
 import { normalizeAuthservId } from './spamParser.js';
 import { resolveSpamFolder } from '../utils/mailUtils.js';
 
@@ -23,22 +24,50 @@ async function loadSettings(accountId) {
   return row;
 }
 
-/** Called with the pipeline's result for a newly inserted message. */
+const isInbox = (row, settings) => row.folder === (settings.folder_mappings?.inbox || 'INBOX');
+
+// Someone the user has dealt with: a contact, or a sender whose mail they took out of spam. Their
+// mail is not put to the model, or a mistake about it would come back with every message.
+// Contacts MailFlow added by itself do not count, because every inbound sender becomes one,
+// spammers included, until the user writes to them.
+async function isKnownSender(row, userId) {
+  const address = String(row.from_email || '').trim().toLowerCase();
+  if (!address) return false;
+  const { rows } = await query(
+    `SELECT EXISTS (
+       SELECT 1 FROM contacts
+       WHERE user_id = $1 AND (is_auto = false OR send_count > 0)
+         AND (lower(primary_email) = $2
+              OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(emails) = 'array' THEN emails ELSE '[]'::jsonb END) e WHERE lower(e->>'value') = $2))
+     ) OR EXISTS (
+       SELECT 1 FROM spam_training_log l
+       JOIN messages m ON m.account_id = l.account_id AND m.message_id = l.message_id_header
+       WHERE l.user_id = $1 AND l.label = 'ham' AND lower(m.from_email) = $2
+     ) AS known`,
+    [userId, address],
+  );
+  return rows[0]?.known === true;
+}
+
+/** Called with the basic filter's result for a newly inserted message. */
 export async function queueSpamAiCheck(messageId, result) {
   if (!result?.open || !(await getMailAiConfig())) return;
-  const { rows } = await query('SELECT account_id FROM messages WHERE id = $1', [messageId]);
-  if (rows[0] && await loadSettings(rows[0].account_id)) await enqueueMailAiJob('spam', messageId);
+  const { rows: [row] } = await query('SELECT account_id, folder, from_email FROM messages WHERE id = $1', [messageId]);
+  const settings = row && await loadSettings(row.account_id);
+  if (!settings || !isInbox(row, settings)
+      || String(row.from_email || '').toLowerCase() === String(settings.account_email || '').toLowerCase()
+      || await isKnownSender(row, settings.owner_id)) return;
+  await enqueueMailAiJob('spam', messageId);
 }
 
 export async function runSpamAiCheck(row, { imapManager }) {
   let settings = await loadSettings(row.account_id);
   const details = row.spam_details || {};
-  // The second look, or the user, may have settled it since it was queued.
-  if (!settings || row.spam_user_override
-      || !isInbox({ ...row, folder_mappings: settings.folder_mappings })) return;
-  if (row.spam_verdict === 'spam') {
+  // The user may have settled it since it was queued.
+  if (!settings || row.spam_user_override || !isInbox(row, settings)) return;
+  if (details.ai) {
     // An earlier run got the answer but not the message moved. The model is not asked again.
-    if (details.ai?.movePending) await moveToSpam(row, settings, imapManager);
+    if (details.ai.movePending) await moveToSpam(row, settings, imapManager);
     return;
   }
 
@@ -48,19 +77,19 @@ export async function runSpamAiCheck(row, { imapManager }) {
   }));
   const verdict = judge(probability);
 
-  // Minutes can pass while the model thinks. The user may have switched the check off, and only a row still where it was, and still undecided, is written and moved.
+  // Minutes can pass while the model thinks. The user may have switched the filter off, and only a
+  // row that is still where it was, and that nobody has judged, is written and moved.
   settings = await loadSettings(row.account_id);
   if (!settings) return;
   const { rows } = await query(
     `UPDATE messages SET
-       spam_verdict = COALESCE($2, spam_verdict),
-       spam_score_ml = CASE WHEN $2 = 'spam' THEN $3::float ELSE spam_score_ml END,
+       spam_verdict = $2, spam_score_ml = $3::float,
        spam_details = COALESCE(spam_details, '{}'::jsonb) || $4::jsonb
-     WHERE id = $1 AND spam_user_override IS NULL AND spam_verdict IS DISTINCT FROM 'spam'
+     WHERE id = $1 AND spam_user_override IS NULL
        AND folder = $5 AND uid = $6 AND is_deleted = false
      RETURNING *`,
     [row.id, verdict, probability,
-      JSON.stringify({ ai: { probability, verdict, ...(verdict === 'spam' ? { movePending: true } : {}) }, ...(verdict ? { method: 'ai' } : {}) }),
+      JSON.stringify({ method: 'ai', ai: { probability, verdict, ...(verdict === 'spam' ? { movePending: true } : {}) } }),
       row.folder, row.uid],
   );
   const current = rows[0];
@@ -83,8 +112,8 @@ async function moveToSpam(row, settings, imapManager) {
       const account = (await query('SELECT * FROM email_accounts WHERE id = $1', [row.account_id])).rows[0];
       // Switched off since the settings were read.
       if (spamFolder && account?.antispam_enabled && account.advanced_spam_enabled) {
-        moved = await autoMove({ ...row, owner_id: settings.owner_id, account_email: settings.account_email, advanced_spam_enabled: true },
-          spamFolder, imapManager.spamMoveFacade(account), row.id);
+        moved = await autoMove({ ...row, owner_id: settings.owner_id, account_email: settings.account_email },
+          spamFolder, imapManager.spamMoveFacade(account), row.id, { byAi: true });
       }
     }
   } catch (err) {

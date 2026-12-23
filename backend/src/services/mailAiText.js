@@ -7,7 +7,6 @@
 
 import { Parser } from 'htmlparser2';
 import { INVISIBLE_CHARS_RE, looksLikeHtml } from './messageParser.js';
-import { domainOf, registrableDomain } from './spamClaims.js';
 
 const MAX_SOURCE_CHARS = 2_000_000;
 const MAX_HOST_CHARS = 100;
@@ -21,6 +20,21 @@ const MAX_DOMAINS = 12;
 // rules are ignored and the text they hide counts as visible.
 const MAX_RULES = 300;
 const MAX_MATCH_STEPS = 2_000_000;
+
+const MULTI_LABEL_SUFFIXES = new Set(['co.uk', 'org.uk', 'com.au', 'co.jp', 'co.nz', 'com.br', 'com.tr', 'com.pl', 'co.kr', 'co.za']);
+
+function domainOf(address) {
+  const text = String(address || '').trim().replace(/[<>]/g, '');
+  const at = text.lastIndexOf('@');
+  return at < 0 ? null : text.slice(at + 1).toLowerCase() || null;
+}
+
+function registrableDomain(domain) {
+  if (!domain) return null;
+  const labels = String(domain).toLowerCase().split('.');
+  const keep = MULTI_LABEL_SUFFIXES.has(labels.slice(-2).join('.')) ? 3 : 2;
+  return labels.slice(-keep).join('.');
+}
 
 const SKIP_TAGS = new Set(['script', 'style', 'head', 'title', 'noscript', 'template']);
 const BLOCK_TAGS = new Set([

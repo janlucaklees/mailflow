@@ -26,7 +26,6 @@ function messageRow(overrides = {}) {
     owner_id: USER_ID,
     account_email: 'user@example.com',
     antispam_enabled: 1,
-    advanced_spam_enabled: true,
     folder_mappings: { spam: 'Junk' },
     folder: 'INBOX',
     uid: 100,
@@ -105,32 +104,11 @@ describe('classifyAndTagMessage — gate rules', () => {
   });
 });
 
-describe('classifyAndTagMessage — without the advanced filter', () => {
-  const htmlOnly = { subject: 'Hello', body_text: null, body_html: '<p>click here buy now</p>', attachments: [{ filename: 'x.exe' }] };
-
-  it.each([[true, 'spam'], [false, 'unsure']])('reads the text of an HTML-only message only with it (%s)', async (advanced, verdict) => {
-    getModelForUser.mockResolvedValue(null);
-    query.mockResolvedValueOnce({ rows: [messageRow({ ...htmlOnly, advanced_spam_enabled: advanced })] });
-    expect((await classifyAndTagMessage(MESSAGE_ID, {})).verdict).toBe(verdict);
-  });
-
-  it('still moves what the trained model is sure about', async () => {
-    getModelForUser.mockResolvedValue(trainedModel(600));
-    query.mockResolvedValueOnce({ rows: [messageRow({
-      advanced_spam_enabled: false, subject: 'cheap viagra', body_text: 'click buy offer free cheap viagra click here buy now', attachments: [{ filename: 'x.exe' }],
-    })] });
-    const imap = imapFacade();
-    expect(await classifyAndTagMessage(MESSAGE_ID, { imap })).toMatchObject({ verdict: 'spam', moved: true });
-    expect(imap.moveMessage).toHaveBeenCalledTimes(1);
-  });
-});
-
 describe('classifyAndTagMessage — scenario: fresh install (0 records)', () => {
-  it('tags with the rules verdict but never moves before 50 records without the advanced filter', async () => {
+  it('tags with the rules verdict but never moves before 50 records', async () => {
     getModelForUser.mockResolvedValue(null); // no model → rules-only
     query.mockResolvedValueOnce({
       rows: [messageRow({
-        advanced_spam_enabled: false,
         subject: 'CHEAP VIAGRA!!!',
         from: 'spam@spoof.net',
         replyTo: 'other@evil.com',
