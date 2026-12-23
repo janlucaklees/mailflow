@@ -61,7 +61,6 @@
       "Bash(git tag -f*)",
       "Bash(git rebase*)",
       "Bash(git reset --hard*)",
-      "Bash(gh pr merge*)",
       "Bash(gh * -R maathimself/*)",
       "Bash(gh repo *)",
       "Bash(gh release *)",
