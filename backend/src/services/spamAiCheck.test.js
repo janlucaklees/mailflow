@@ -131,7 +131,7 @@ it('asks again in short when the server refuses the message, but not when it is 
 });
 
 it.each([
-  [1, 'phishing', 'spam'], [0.9, 'phishing', 'spam'], [0.899, 'phishing', 'unsure'], [0.9, 'scam', 'spam'], [0.899, 'scam', 'unsure'],
+  [1, 'phishing', 'spam'], [0.94, 'phishing', 'spam'], [0.939, 'phishing', 'unsure'], [0.9, 'scam', 'spam'], [0.899, 'scam', 'unsure'],
   [0.85, 'malware', 'spam'], [0.849, 'malware', 'unsure'], [0.97, 'ads', 'spam'], [0.969, 'ads', 'unsure'],
   [0.75, 'phishing', 'unsure'], [0.749, 'phishing', 'ham'], [0, 'ads', 'ham'],
 ])('judges %s with %s ahead as %s', (probability, kind, expected) => { expect(judge({ probability, kind })).toBe(expected); });

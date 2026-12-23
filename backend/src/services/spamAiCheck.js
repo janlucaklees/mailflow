@@ -8,10 +8,10 @@ import { readableMail } from './mailAiText.js';
 import { parseAuthResults } from './spamParser.js';
 import { attachmentsWithContained, BLOCK, NOTICE } from './attachmentExtensions.js';
 
-// Measured with d3-mini on 115 made-up mails and two samples of real mail. They belong to this model and to the
-// wording of QUESTION. Newsletters the reader wants reached 0.95 as advertising, real mail with a
-// risky attachment 0.80. Bills, receipts and login links are common between 0.5 and 0.75.
-export const SPAM_FROM = { malware: 0.85, phishing: 0.9, scam: 0.9, ads: 0.97 };
+// Measured with d3-mini on 115 made-up mails and three samples of real mail. They belong to this
+// model and to the wording of QUESTION. Newsletters the reader wants reached 0.95 as advertising, a
+// company writing through a platform 0.93 as phishing, real mail with a risky attachment 0.80. Bills, receipts and login links are common between 0.5 and 0.75.
+export const SPAM_FROM = { malware: 0.85, phishing: 0.94, scam: 0.9, ads: 0.97 };
 export const UNSURE_FROM = 0.75;
 // The server refuses more than 4,096 tokens. With this length and the ones below, a message that is
 // full of emoji everywhere still fits.
