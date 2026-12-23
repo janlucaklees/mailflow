@@ -1285,6 +1285,8 @@
       "antispamSection": "Antispam",
       "antispamEnabled": "Habilitar antispam para esta cuenta",
       "antispamEnabledDesc": "Los mensajes entrantes se clasifican automáticamente; el spam de alta confianza se mueve a la carpeta Junk.",
+      "spamAiEnabled": "Comprobar el correo de esta cuenta con IA",
+      "spamAiEnabledDesc": "Un modelo de lenguaje lee los mensajes que las reglas no pueden resolver. Lo que puede hacer se define en Ajustes → Antispam.",
       "trustedAuthservLabel": "ID Authentication-Results de confianza",
       "trustedAuthservPlaceholder": "mx.example.com",
       "trustedAuthservDesc": "Solo se consideran fiables las cabeceras Authentication-Results escritas por este ID. Déjalo vacío para ignorarlas todas: una cabecera no fiable puede declarar cualquier resultado, incluso un pass.",
@@ -2289,6 +2291,7 @@
         "tag": "Marcar lo sospechoso y dejarlo en la bandeja de entrada",
         "move": "Mover el spam a la carpeta de spam y marcar los casos dudosos en la bandeja de entrada"
       },
+      "noAccount": "La comprobación aún no está activada en ninguna cuenta. Actívala en los ajustes de la cuenta.",
       "noServer": "Todavía no hay un servidor de IA configurado, así que no se comprueba nada.",
       "waiting": "{{n}} mensajes esperan la comprobación",
       "serverHelp": "Para todos los usuarios. Sirve cualquier servidor compatible con OpenAI, como Ollama. El texto del correo entrante se envía a esta dirección. Un servidor de tu propia red requiere permitir hosts privados en Seguridad.",

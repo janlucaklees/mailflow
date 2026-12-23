@@ -130,7 +130,7 @@ function AccountForm({ initial, onSave, onCancel, prefill, onMicrosoftSignIn, on
     imap_host: '', imap_port: 993, imap_skip_tls_verify: false,
     smtp_host: '', smtp_port: 587, smtp_tls: 'STARTTLS',
     smtp_auth_user: '', smtp_auth_pass: '',
-    auth_user: prefill?.email || '', auth_pass: '', categorization_enabled: false, antispam_enabled: false,
+    auth_user: prefill?.email || '', auth_pass: '', categorization_enabled: false, antispam_enabled: false, spam_ai_enabled: false,
     trusted_authserv_id: '',
     ...(prefill?.preset && PRESETS[prefill.preset]?.imap_host ? { ...PRESETS[prefill.preset], label: undefined } : {}),
   });
@@ -747,6 +747,37 @@ function AccountForm({ initial, onSave, onCancel, prefill, onMicrosoftSignIn, on
             </div>
           </div>
 
+          {form.antispam_enabled && (
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginTop: 14 }}>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={!!form.spam_ai_enabled}
+                aria-label={t('admin.accounts.spamAiEnabled')}
+                onClick={() => set('spam_ai_enabled', !form.spam_ai_enabled)}
+                style={{
+                  width: 36, height: 20, borderRadius: 10, border: 'none',
+                  cursor: 'pointer', padding: 0,
+                  background: form.spam_ai_enabled ? 'var(--accent)' : TOGGLE_OFF_BACKGROUND,
+                  position: 'relative', transition: 'background 0.2s', flexShrink: 0, marginTop: 1,
+                }}
+              >
+                <span style={{
+                  position: 'absolute', top: 2,
+                  left: form.spam_ai_enabled ? 18 : 2,
+                  width: 16, height: 16,
+                  borderRadius: '50%', background: 'white', transition: 'left 0.2s',
+                }} />
+              </button>
+              <div>
+                <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{t('admin.accounts.spamAiEnabled')}</div>
+                <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 2 }}>
+                  {t('admin.accounts.spamAiEnabledDesc')}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Trusted Authentication-Results authserv-id: only headers written by
               this id are honored; empty means "trust none" (the auth signal is
               then ignored rather than trusted blindly). */}
@@ -913,7 +944,7 @@ function AccountsTab() {
   };
 
   const handleEdit = async (form) => {
-    const updates = { name: form.name, sender_name: form.sender_name || null, color: form.color, icon: form.icon || null, imap_host: form.imap_host, imap_port: form.imap_port, imap_skip_tls_verify: !!form.imap_skip_tls_verify, smtp_host: form.smtp_host, smtp_port: form.smtp_port, smtp_tls: form.smtp_tls, signature: form.signature || null, categorization_enabled: !!form.categorization_enabled, ai_categorization_enabled: !!form.ai_categorization_enabled, antispam_enabled: !!form.antispam_enabled, trusted_authserv_id: (form.trusted_authserv_id || '').trim() || null, include_in_unified_inbox: form.include_in_unified_inbox !== false };
+    const updates = { name: form.name, sender_name: form.sender_name || null, color: form.color, icon: form.icon || null, imap_host: form.imap_host, imap_port: form.imap_port, imap_skip_tls_verify: !!form.imap_skip_tls_verify, smtp_host: form.smtp_host, smtp_port: form.smtp_port, smtp_tls: form.smtp_tls, signature: form.signature || null, categorization_enabled: !!form.categorization_enabled, ai_categorization_enabled: !!form.ai_categorization_enabled, antispam_enabled: !!form.antispam_enabled, spam_ai_enabled: !!form.spam_ai_enabled, trusted_authserv_id: (form.trusted_authserv_id || '').trim() || null, include_in_unified_inbox: form.include_in_unified_inbox !== false };
     Object.assign(updates, autoRecipientFields(form), { signature_enabled: form.signature_enabled !== false, notifications_enabled: form.notifications_enabled !== false });
     if (form.auth_pass) updates.auth_pass = form.auth_pass;
     if (OAUTH_PROVIDERS.has(editTarget.oauth_provider)) {

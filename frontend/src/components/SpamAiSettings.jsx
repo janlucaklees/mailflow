@@ -22,6 +22,7 @@ export default function SpamAiSettings({ mode, onModeSaved }) {
   const { t } = useTranslation();
   const isAdmin = useStore(s => !!s.user?.isAdmin);
   const addNotification = useStore(s => s.addNotification);
+  const anyAccount = useStore(s => s.accounts.some(a => a.antispam_enabled && a.spam_ai_enabled));
   const [server, setServer] = useState(null);
   const [status, setStatus] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -78,6 +79,7 @@ export default function SpamAiSettings({ mode, onModeSaved }) {
         ))}
       </div>
 
+      {mode !== 'off' && !anyAccount && <div style={helpStyle}>{t('spam.ai.noAccount')}</div>}
       {status && !status.configured && <div style={helpStyle}>{t('spam.ai.noServer')}</div>}
       {status?.waiting > 0 && <div style={helpStyle}>{t('spam.ai.waiting', { n: status.waiting })}</div>}
       {status?.lastError && <div style={{ fontSize: 12.5, color: 'var(--danger, #dc2626)' }}>{status.lastError}</div>}

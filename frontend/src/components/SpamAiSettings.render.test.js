@@ -74,11 +74,11 @@ const { default: SpamBadge } = await import('./SpamBadge.jsx');
 const notes = [];
 const saved = [];
 let root;
-async function show(isAdmin) {
+async function show(isAdmin, { mode = 'off', accounts = [] } = {}) {
   await act(async () => { root?.unmount(); });
-  useStore.setState({ user: { isAdmin }, addNotification: n => notes.push(n) });
+  useStore.setState({ user: { isAdmin }, accounts, addNotification: n => notes.push(n) });
   root = createRoot(document.getElementById('root'));
-  await act(async () => { root.render(React.createElement(SpamAiSettings, { mode: 'off', onModeSaved: m => saved.push(m) })); });
+  await act(async () => { root.render(React.createElement(SpamAiSettings, { mode, onModeSaved: m => saved.push(m) })); });
   await act(async () => { await new Promise(r => setTimeout(r, 0)); });
 }
 const click = el => act(async () => { el.click(); await new Promise(r => setTimeout(r, 0)); });
@@ -127,6 +127,16 @@ describe('AI check in the antispam settings', () => {
     await show(false);
     assert.match(document.body.textContent, /spam\.ai\.waiting \{"n":4\}/);
     assert.match(document.body.textContent, /cannot be reached/);
+  });
+
+  test('says when no account takes part', async () => {
+    const hint = /spam\.ai\.noAccount/;
+    await show(false, { mode: 'tag', accounts: [{ antispam_enabled: true }, { spam_ai_enabled: true }] });
+    assert.match(document.body.textContent, hint);
+    await show(false, { mode: 'tag', accounts: [{ antispam_enabled: true, spam_ai_enabled: true }] });
+    assert.doesNotMatch(document.body.textContent, hint);
+    await show(false);
+    assert.doesNotMatch(document.body.textContent, hint);
   });
 });
 

@@ -68,8 +68,8 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
   beforeEach(async () => {
     await db('DELETE FROM users');
     [user] = await db(`INSERT INTO users (username, password_hash, preferences) VALUES ('u', 'x', '{"spamAiMode":"move"}') RETURNING id`);
-    [account] = await db(`INSERT INTO email_accounts (user_id, name, email_address, antispam_enabled, folder_mappings)
-      VALUES ($1, 'a', 'me@example.org', true, '{"spam":"Junk"}') RETURNING id`, [user.id]);
+    [account] = await db(`INSERT INTO email_accounts (user_id, name, email_address, antispam_enabled, spam_ai_enabled, folder_mappings)
+      VALUES ($1, 'a', 'me@example.org', true, true, '{"spam":"Junk"}') RETURNING id`, [user.id]);
     await db("INSERT INTO folders (account_id, path, name) VALUES ($1, 'Junk', 'Junk')", [account.id]);
     facade.moveMessage.mockReset().mockImplementation(async (_a, u) => u + 1000);
     asked.length = 0;
@@ -139,6 +139,24 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
     expect((await read(await arrive({ subject: 'KAMAGRA' }))).spam_verdict).toBe('spam');
   });
 
+  it('does not move a message once the check is switched off for its account', async () => {
+    const id = await arrive();
+    const query = h.pool.query.bind(h.pool);
+    let switchedOff = false;
+    const spy = vi.spyOn(h.pool, 'query').mockImplementation(async (sql, params) => {
+      const result = await query(sql, params);
+      if (/^\s*UPDATE messages SET\s+spam_verdict = COALESCE/.test(sql)) {
+        switchedOff = true;
+        await query('UPDATE email_accounts SET spam_ai_enabled = false');
+      }
+      return result;
+    });
+    try { await askModel(); } finally { spy.mockRestore(); }
+    expect(switchedOff).toBe(true);
+    expect(asked).toHaveLength(1);
+    expect(await read(id)).toMatchObject({ folder: 'INBOX', spam_verdict: 'spam' });
+  });
+
   it('looks again once the body is there, with the headers of the first look', async () => {
     const id = await arrive({}, { 'list-id': '<l.example>', 'list-unsubscribe': '<https://l.example/u>' });
     expect((await read(id)).spam_verdict).toBe('ham');
@@ -187,6 +205,7 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
     ['the mode is off', `UPDATE users SET preferences = '{}'`],
     ['AI is switched off for the user', 'UPDATE users SET ai_enabled = false'],
     ['antispam is off for the account', 'UPDATE email_accounts SET antispam_enabled = false'],
+    ['the AI check is off for the account', 'UPDATE email_accounts SET spam_ai_enabled = false'],
   ])('sends nothing when %s', async (_n, sql) => {
     await db(sql);
     await arrive();
@@ -205,6 +224,7 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
     ['the mode is switched off', `UPDATE users SET preferences = '{}'`],
     ['AI is switched off for the user', 'UPDATE users SET ai_enabled = false'],
     ['antispam is switched off for the account', 'UPDATE email_accounts SET antispam_enabled = false'],
+    ['the AI check is switched off for the account', 'UPDATE email_accounts SET spam_ai_enabled = false'],
   ])('discards the answer when %s while the model thinks', async (_n, sql) => {
     const id = await arrive();
     const before = await read(id);

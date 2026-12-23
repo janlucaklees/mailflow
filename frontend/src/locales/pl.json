@@ -1301,6 +1301,8 @@
       "antispamSection": "Antyspam",
       "antispamEnabled": "Włącz antyspam dla tego konta",
       "antispamEnabledDesc": "Przychodzące wiadomości są klasyfikowane automatycznie; spam o wysokiej pewności jest przenoszony do folderu Junk.",
+      "spamAiEnabled": "Sprawdzaj pocztę tego konta przez AI",
+      "spamAiEnabledDesc": "Wiadomości, których reguły nie rozstrzygają, czyta model językowy. Co może zrobić, ustawisz w Ustawienia → Antyspam.",
       "trustedAuthservLabel": "Zaufany identyfikator Authentication-Results",
       "trustedAuthservPlaceholder": "mx.example.com",
       "trustedAuthservDesc": "Uwzględniane są tylko nagłówki Authentication-Results zapisane przez ten identyfikator. Pozostaw puste, aby ignorować wszystkie — niezaufany nagłówek może twierdzić dowolny wynik, także pass.",
@@ -2312,6 +2314,7 @@
         "tag": "Oznaczaj podejrzane i zostawiaj w odebranych",
         "move": "Przenoś spam do folderu spamu, a niepewne oznaczaj w odebranych"
       },
+      "noAccount": "Sprawdzanie nie jest jeszcze włączone dla żadnego konta. Włącz je w ustawieniach konta.",
       "noServer": "Nie skonfigurowano jeszcze serwera AI, więc nic nie jest sprawdzane.",
       "waiting": "Wiadomości czekające na sprawdzenie: {{n}}",
       "serverHelp": "Dla wszystkich użytkowników. Działa każdy serwer zgodny z OpenAI, na przykład Ollama. Treść przychodzącej poczty jest wysyłana na ten adres. Serwer we własnej sieci wymaga zezwolenia na prywatne hosty w sekcji Bezpieczeństwo.",
