@@ -1,5 +1,5 @@
 // Sorts new inbox mail into its category with the AI server set up for incoming mail, as the 'category'
-// task of the background queue (mailAiQueue.js), which runs it on the nightly run.
+// task of the background queue (mailAiQueue.js).
 //
 // The ingest classifier (categorizer.js) has already filed the message from its headers, so it has
 // a tab before the model is asked, and keeps that one when the model cannot answer. The model
@@ -10,7 +10,7 @@
 
 import { query } from './db.js';
 import { askDecisions } from './mailAi.js';
-import { enqueueMailAiJob, registerMailAiTask } from './mailAiQueue.js';
+import { registerMailAiTask } from './mailAiQueue.js';
 import { describeEmail } from './spamAiCheck.js';
 
 const QUESTION = {
@@ -34,11 +34,10 @@ export const wantsAutoCategory = async (accountId) => (await query(
   [accountId]
 )).rows.length > 0;
 
-/** Called by the sync for new inbox mail of an account that wantsAutoCategory. */
-export const queueAutoCategory = (messageId) => enqueueMailAiJob('category', messageId);
-
-export async function autoCategorizeMessage(message, { imapManager } = {}) {
+export async function autoCategorizeMessage(message) {
   if (String(message.folder).toLowerCase() !== 'inbox' || message.category_source) return;
+  // It is on screen by now (newMailHold.js): another category would move it away under the user.
+  if (!message.held_until) return;
   // The sender is on the user's own social list, which is as much a choice as a rule.
   if (message.category === 'social') return;
   // Switched off while the message waited: nothing more is sent.
@@ -51,14 +50,11 @@ export async function autoCategorizeMessage(message, { imapManager } = {}) {
   if (!(await wantsAutoCategory(message.account_id))) return;
 
   // Primary is stored too, as itself, like one the user chose: NULL would mean nobody decided.
-  const { rowCount } = await query(
+  await query(
     `UPDATE messages SET category = $1, category_source = 'ai'
-     WHERE id = $2 AND category_source IS NULL AND folder = $3 AND is_deleted = false`,
-    [category, message.id, message.folder]
+     WHERE id = $2 AND category_source IS NULL AND held_until > NOW()`,
+    [category, message.id]
   );
-  if (rowCount > 0 && category !== message.category) {
-    imapManager?.broadcast({ type: 'folder_updated', folder: message.folder, accountId: message.account_id }, message.owner_id);
-  }
 }
 
 registerMailAiTask('category', autoCategorizeMessage);

@@ -2295,8 +2295,6 @@
       "apiKey": "Chave de API (opcional)",
       "test": "Testar conexão",
       "testOk": "O servidor respondeu após {{seconds}} s",
-      "scheduleTime": "Execução noturna às",
-      "scheduleHelp": "O e-mail novo aparece na hora. A IA verifica se é spam e o organiza uma vez por noite, neste horário ({{timeZone}}).",
       "explainTitle": "Avaliação da IA",
       "probability": "Probabilidade de spam"
     }

@@ -2318,8 +2318,6 @@
       "apiKey": "Klucz API (opcjonalny)",
       "test": "Sprawdź połączenie",
       "testOk": "Serwer odpowiedział po {{seconds}} s",
-      "scheduleTime": "Nocne uruchomienie o",
-      "scheduleHelp": "Nowa poczta pojawia się od razu. AI sprawdza ją pod kątem spamu i sortuje raz na noc, o tej godzinie ({{timeZone}}).",
       "explainTitle": "Ocena AI",
       "probability": "Prawdopodobieństwo spamu"
     }

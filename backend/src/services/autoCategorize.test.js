@@ -12,11 +12,11 @@ const MESSAGE = {
   id: 'm1', account_id: 'a1', owner_id: 'u1', folder: 'INBOX', subject: 'Winter sale',
   from_name: 'Shop', from_email: 'news@shop.example', snippet: 'Now 50% off', body_text: null,
   is_bulk: true, list_unsubscribe: '<https://shop.example/u>', category: 'newsletter', category_source: null,
+  held_until: new Date(),
 };
 const chances = (winner) => ({ category: { primary: 0.1, newsletter: 0.1, promotion: 0.1, automated: 0.1, social: 0.1, [winner]: 0.6 } });
 let wanted;
-const imapManager = { broadcast: vi.fn() };
-const run = (change = {}) => autoCategorizeMessage({ ...MESSAGE, ...change }, { imapManager });
+const run = (change = {}) => autoCategorizeMessage({ ...MESSAGE, ...change });
 const updates = () => query.mock.calls.filter(([sql]) => /UPDATE messages/.test(sql));
 
 beforeEach(() => {
@@ -29,35 +29,24 @@ beforeEach(() => {
 });
 
 describe('autoCategorizeMessage', () => {
-  // Hours after it arrived, on the nightly run: what the user has read is sorted as well.
-  it.each([false, true])('replaces the header guess, and records that the AI decided (read: %s)', async (isRead) => {
-    await run({ is_read: isRead });
+  it('replaces the header guess of a message still held back, and records that the AI decided', async () => {
+    await run();
     expect(updates()).toHaveLength(1);
-    expect(updates()[0][0]).toMatch(/category_source = 'ai'[\s\S]*category_source IS NULL AND folder = \$3 AND is_deleted = false/);
-    expect(updates()[0][1]).toEqual(['promotion', 'm1', 'INBOX']);
-  });
-
-  it('tells open windows, so the message changes tab without a reload', async () => {
-    await run();
-    expect(imapManager.broadcast).toHaveBeenCalledWith({ type: 'folder_updated', folder: 'INBOX', accountId: 'a1' }, 'u1');
-  });
-
-  it('tells nobody when the category stays the same', async () => {
-    askDecisions.mockResolvedValue(chances('newsletter'));
-    await run();
-    expect(imapManager.broadcast).not.toHaveBeenCalled();
+    expect(updates()[0][0]).toMatch(/category_source = 'ai'[\s\S]*category_source IS NULL AND held_until > NOW\(\)/);
+    expect(updates()[0][1]).toEqual(['promotion', 'm1']);
   });
 
   it('stores Primary as itself, so the message counts as decided', async () => {
     askDecisions.mockResolvedValue(chances('primary'));
     await run({ category: null });
-    expect(updates()[0][1]).toEqual(['primary', 'm1', 'INBOX']);
+    expect(updates()[0][1]).toEqual(['primary', 'm1']);
   });
 
   it.each([
     ['a category the user picked', { category_source: 'user' }],
     ['a category a rule set', { category_source: 'rule' }],
     ['a sender on the social list', { category: 'social' }],
+    ['a message that is on screen already', { held_until: null }],
     ['a message moved out of the inbox while it waited', { folder: 'Archive' }],
   ])('sends nothing for %s', async (_name, change) => {
     await run(change);

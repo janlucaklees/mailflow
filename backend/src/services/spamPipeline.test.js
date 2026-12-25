@@ -74,7 +74,7 @@ beforeEach(() => {
   query.mockReset();
   getModelForUser.mockReset();
   // The message is still where it was when the move's turn comes.
-  query.mockImplementation(async sql => ({ rows: sql.startsWith('SELECT 1 FROM messages m') ? [{}] : [] }));
+  query.mockImplementation(async sql => ({ rows: sql.startsWith('UPDATE messages m SET held_until') ? [{ held_before: new Date() }] : [] }));
 });
 
 describe('classifyAndTagMessage — gate rules', () => {

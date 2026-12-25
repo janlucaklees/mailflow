@@ -17,6 +17,8 @@ const { runMigrations } = await import('./migrations.js');
 const { classifyAndTagMessage } = await import('./spamPipeline.js');
 const { queueSpamAiCheck } = await import('./spamAiTask.js');
 const { invalidateMailAiConfig } = await import('./mailAi.js');
+const { settleHeldMail } = await import('./newMailHold.js');
+const { NOT_HELD_SQL } = await import('./messageService.js');
 const { drainMailAiQueue, resumeMailAiQueue, startMailAiQueue, stopMailAiQueue } = await import('./mailAiQueue.js');
 
 describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
@@ -81,8 +83,8 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
     const row = { from_name: 'Muster GmbH', from_email: 'x@foo.example', subject: 'Ihr Vertrag', attachments: '[]', folder: 'INBOX', is_read: false, ...over };
     uid += 1;
     const [{ id }] = await db(
-      `INSERT INTO messages (account_id, uid, folder, message_id, subject, from_name, from_email, attachments, is_read, date)
-       VALUES ($1, $2, $3::text, $4, $5, $6, $7, $8, $9, NOW()) RETURNING id`,
+      `INSERT INTO messages (account_id, uid, folder, message_id, subject, from_name, from_email, attachments, is_read, date, held_until)
+       VALUES ($1, $2, $3::text, $4, $5, $6, $7, $8, $9, NOW(), CASE WHEN $3::text = 'INBOX' THEN NOW() + interval '1 minute' END) RETURNING id`,
       [account.id, uid, row.folder, `<${uid}@x>`, row.subject, row.from_name, row.from_email, row.attachments, row.is_read]);
     const result = await classifyAndTagMessage(id, { headers, imap: facade });
     await queueSpamAiCheck(id, result);
@@ -331,25 +333,38 @@ describe.skipIf(!ADMIN_URL)('spam check of new mail on PostgreSQL', () => {
     expect(await read(id)).toMatchObject({ folder: 'Junk', spam_verdict: 'spam', spam_details: { method: 'ai' } });
   });
 
-  // New mail is listed at once; the model reads it on the nightly run.
-  it('asks the model nothing before the night', async () => {
-    await arrive();
-    await drainMailAiQueue();
-    expect(asked).toEqual([]);
-  });
+  const listed = async (id) => (await db(`SELECT 1 FROM messages m WHERE id = $1 AND folder = 'INBOX' AND ${NOT_HELD_SQL}`, [id])).length === 1;
+  const show = (id) => db('UPDATE messages SET held_until = NULL WHERE id = $1', [id]);
 
-  it('moves unread mail the model calls spam on the nightly run, though it was listed all day', async () => {
+  it('only marks a message that is on screen by the time the model answers', async () => {
     const id = await arrive();
-    await askModel();
-    expect(await read(id)).toMatchObject({ folder: 'Junk', spam_verdict: 'spam', spam_details: { method: 'ai' } });
-  });
-
-  it('only marks a message the user has read by then', async () => {
-    const id = await arrive();
-    await db('UPDATE messages SET is_read = true WHERE id = $1', [id]);
+    await show(id);
     await askModel();
     expect(await read(id)).toMatchObject({ folder: 'INBOX', spam_verdict: 'spam' });
     expect(facade.moveMessage).not.toHaveBeenCalled();
     expect(imapManager.broadcast).toHaveBeenCalledWith(expect.objectContaining({ type: 'folder_updated', folder: 'INBOX' }), user.id);
+  });
+
+  it('never lists a message it moves, even when the time runs out during the move', async () => {
+    const id = await arrive();
+    let arrivedInJunk;
+    facade.moveMessage.mockImplementationOnce(async (_a, u) => {
+      expect(await settleHeldMail([id], { holdMs: 0 })).toEqual(new Set());
+      expect(await listed(id)).toBe(false);
+      arrivedInJunk = u + 1000;
+      return arrivedInJunk;
+    });
+    await askModel();
+    expect(arrivedInJunk).toBeDefined();
+    expect(await db('SELECT folder, held_until FROM messages WHERE id = $1', [id])).toEqual([{ folder: 'Junk', held_until: null }]);
+  });
+
+  it('waits as before after a move that failed', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const id = await arrive();
+    facade.moveMessage.mockRejectedValueOnce(new Error('IMAP down'));
+    await askModel();
+    expect(await listed(id)).toBe(false);
+    expect((await db(`SELECT 1 FROM messages WHERE id = $1 AND held_until < NOW() + interval '1 minute'`, [id])).length).toBe(1);
   });
 });

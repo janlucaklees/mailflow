@@ -1229,8 +1229,6 @@
       "apiKey": "Klíč API (nepovinný)",
       "test": "Vyzkoušet připojení",
       "testOk": "Server odpověděl po {{seconds}} s",
-      "scheduleTime": "Noční běh v",
-      "scheduleHelp": "Nová pošta se zobrazí hned. AI ji jednou za noc v tento čas zkontroluje na spam a roztřídí ({{timeZone}}).",
       "explainTitle": "Hodnocení AI",
       "probability": "Pravděpodobnost spamu"
     }
