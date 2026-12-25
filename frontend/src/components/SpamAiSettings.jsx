@@ -23,14 +23,12 @@ export default function SpamAiSettings() {
   const anyAccount = useStore(s => s.accounts.some(a => a.antispam_enabled && a.advanced_spam_enabled));
   const [server, setServer] = useState(null);
   const [status, setStatus] = useState(null);
-  const [schedule, setSchedule] = useState(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     let alive = true;
     mailAiApi.getStatus().then(s => { if (alive) setStatus(s); }).catch(() => {});
     if (isAdmin) mailAiApi.getConfig().then(c => { if (alive) setServer(c); }).catch(() => {});
-    if (isAdmin) mailAiApi.getSchedule().then(s => { if (alive) setSchedule(s); }).catch(() => {});
     return () => { alive = false; };
   }, [isAdmin]);
 
@@ -48,11 +46,6 @@ export default function SpamAiSettings() {
   const saveServer = () => run(async () => {
     setServer(await mailAiApi.saveConfig(server));
     setStatus(await mailAiApi.getStatus());
-    return t('spam.saved');
-  });
-  // Saved in the zone of the browser, which is the admin's, not the server's.
-  const saveSchedule = () => run(async () => {
-    setSchedule(await mailAiApi.saveSchedule({ time: schedule.time, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }));
     return t('spam.saved');
   });
   const testServer = () => run(async () => t('spam.ai.testOk', { seconds: ((await mailAiApi.test()).ms / 1000).toFixed(1) }));
@@ -85,18 +78,6 @@ export default function SpamAiSettings() {
             <button type="button" onClick={saveServer} disabled={busy} style={buttonStyle}>{t('spam.save')}</button>
             <button type="button" onClick={testServer} disabled={busy || !status?.configured} style={buttonStyle}>{t('spam.ai.test')}</button>
           </div>
-        </div>
-      )}
-
-      {schedule && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
-            {t('spam.ai.scheduleTime')}
-            <input type="time" value={schedule.time} required onChange={e => setSchedule({ ...schedule, time: e.target.value })}
-              style={{ ...inputStyle, width: 'auto' }} />
-            <button type="button" onClick={saveSchedule} disabled={busy || !schedule.time} style={buttonStyle}>{t('spam.save')}</button>
-          </label>
-          <div style={helpStyle}>{t('spam.ai.scheduleHelp', { timeZone: schedule.timeZone })}</div>
         </div>
       )}
     </div>

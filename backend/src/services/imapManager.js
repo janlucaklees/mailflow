@@ -24,11 +24,11 @@ import { adjustFolderCounts, resolveSpamFolder } from '../utils/mailUtils.js';
 import { getAccountAddresses } from './mailAccess.js';
 import { resolveForConnection, createPinnedLookup } from './hostValidation.js';
 import { getConnectionPolicy } from './connectionPolicy.js';
+import { HOLD_MS, newMailChecks, settleHeldMail } from './newMailHold.js';
 import { applyInboxRules, applyBlockList, newMailAlerts } from './inboxRules.js';
 import { carryUpdate, hasCarries, rememberDroppedRows, takeCarry } from './movedRowCarry.js';
 import { classifyAndTagMessage } from './spamPipeline.js';
 import { queueSpamAiCheck } from './spamAiTask.js';
-import { queueAutoCategory, wantsAutoCategory } from './autoCategorize.js';
 import { generateVCard } from '../utils/vcard.js';
 import { mimeToExtension, standardImageType, rasterImageTypeOfName, sniffImageType } from '../utils/inlineImages.js';
 import { truncateFilename } from '../utils/contentDisposition.js';
@@ -5127,10 +5127,11 @@ export class ImapManager {
    * @param {Object} parsed — parsed message (parsedHeaders feed the auth gate)
    * @param {Object} [opts]
    *   @param {boolean} [opts.deferAutoMove=false] — tag only, never move (backfill)
+   * @returns {Promise<void>|undefined} settles, never rejects, when the message is classified
    */
   maybeClassifyNewMessage(account, messageId, parsed, { deferAutoMove = false } = {}) {
-    if (!account?.antispam_enabled) return;
-    classifyAndTagMessage(messageId, {
+    if (!account?.antispam_enabled) return undefined;
+    return classifyAndTagMessage(messageId, {
       headers: parsed?.parsedHeaders || [],
       deferAutoMove,
       imap: this.spamMoveFacade(account),
@@ -5323,8 +5324,11 @@ export class ImapManager {
         const maxKnownUid = Number(max_uid);
 
         let newMessages = [];
-        // New inbox mail that the AI sorts on its next nightly run (services/autoCategorize.js).
-        let sortNightly = null;
+        // New inbox mail that is kept back until its checks are done (services/newMailHold.js).
+        const heldIds = [];
+        const checksBefore = [];
+        let checks = null;
+        let announce = null;
         let insertedCount = 0;
         let broadcastedNewMessages = false;
 
@@ -5388,6 +5392,15 @@ export class ImapManager {
               } catch { /* non-fatal — leave category NULL */ }
             }
 
+            // Written with the row itself, or the mail could be listed before it is held. Not for mail
+            // that was there before MailFlow (see notifyFromUid): adding an account would send its
+            // history to the AI server.
+            let holdMs = null;
+            if (folder === 'INBOX' && !(notifyFromUid && Number(parsed.uid) < notifyFromUid)) {
+              checks ??= await newMailChecks(account);
+              if (checks.hold) holdMs = HOLD_MS;
+            }
+
             const result = await query(`
               INSERT INTO messages (
                 account_id, uid, folder, message_id, subject,
@@ -5398,8 +5411,8 @@ export class ImapManager {
                 thread_references, thread_id, is_bulk, category,
                 list_unsubscribe, list_unsubscribe_post, delivery_addresses,
                 sender_name, sender_email,
-                forwarded_from_name, forwarded_from_email, forwarded_via, provider_msgid
-              ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33)
+                forwarded_from_name, forwarded_from_email, forwarded_via, provider_msgid, held_until
+              ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,NOW() + $34::int * interval '1 millisecond')
               ON CONFLICT (account_id, uid, folder) DO UPDATE
               SET provider_msgid = COALESCE(EXCLUDED.provider_msgid, messages.provider_msgid),
                   subject = CASE
@@ -5480,6 +5493,7 @@ export class ImapManager {
               sanitizeStr(parsed.senderName), sanitizeStr(parsed.senderEmail),
               sanitizeStr(parsed.forwardedFromName), sanitizeStr(parsed.forwardedFromEmail), sanitizeStr(parsed.forwardedVia),
               providerProfile(account).labelStore ? parsed.providerMsgid || null : null,
+              holdMs,
             ]);
             // A message a move dropped the row of, filed again here: it gets back what MailFlow
             // knew about it and is not new mail, as a move with a known uid is not
@@ -5490,16 +5504,12 @@ export class ImapManager {
               insertedCount++;
               const update = carryUpdate(result.rows[0].id, carried);
               if (update) await query(update.text, update.params);
+              if (holdMs) await query('UPDATE messages SET held_until = NULL WHERE id = $1', [result.rows[0].id]);
               // A row moved before its spam check finished still gets one.
               if (carried.spam_analyzed_at == null) this.maybeClassifyNewMessage(account, result.rows[0].id, parsed);
             } else if (result.rows[0]?.is_new) {
               insertedCount++;
-              // Not mail that was there before MailFlow (see notifyFromUid): adding an account would
-              // send its history to the AI server.
-              if (folder === 'INBOX' && !(notifyFromUid && Number(parsed.uid) < notifyFromUid)) {
-                sortNightly ??= await wantsAutoCategory(account.id);
-                if (sortNightly) await queueAutoCategory(result.rows[0].id);
-              }
+              if (holdMs) heldIds.push(result.rows[0].id);
               // Inbox-ingest candidate: any newly-inserted INBOX row, read OR unread (read state
               // is not a gate here — the plugin decides). The unread-only push below still drives
               // notifications. Gated on wantsInboxIngest so a mailbox with no ingest plugin builds
@@ -5510,7 +5520,8 @@ export class ImapManager {
               if (!parsed.isRead) {
                 newMessages.push({ ...parsed, id: result.rows[0].id, accountId: account.id, folder });
               }
-              this.maybeClassifyNewMessage(account, result.rows[0].id, parsed);
+              const classified = this.maybeClassifyNewMessage(account, result.rows[0].id, parsed);
+              if (holdMs) checksBefore.push(classified);
             }
             // Propagate resolved thread_id to any earlier messages that used this
             // message as a provisional thread root (out-of-order delivery / sync).
@@ -5792,20 +5803,31 @@ export class ImapManager {
           const alerts = newMailAlerts({ remaining: newMessages, mutedIds, notifyMessages, notificationsEnabled });
           const { send } = alerts;
           const alertMessages = alreadyThere.size ? alerts.alertMessages.filter(m => !alreadyThere.has(m.id)) : alerts.alertMessages;
-          const alertCount = alertMessages.length;
-          if (send) this.broadcast({
-            type: 'new_messages', accountId: account.id,
-            folder, messages: newMessages.slice(-5), count: newMessages.length,
-            alertMessages: alertMessages.slice(-5), alertCount,
-          }, account.user_id);
           if (newMessages.length > 0) broadcastedNewMessages = true;
           // Notifications — INBOX only, alert-eligible messages only. Non-inbox folder syncs
           // (Archive, Spam, on-demand) can surface old or filtered messages; sending push
           // for them or for mark_read-silenced messages would be misleading.
           // Fire-and-forget: push errors are non-fatal.
-          if (folder === 'INBOX' && alertMessages.length > 0) {
-            notifyNewMail({ userId: account.user_id, accountName: account.name, alertMessages, alertCount });
-          }
+          // `gone`: held mail no longer in the inbox. What a "Notify me" rule filed elsewhere is in
+          // there too and still alerts; what the checks took out of `arrived` does not. Returns whether
+          // clients were told of mail to list.
+          const arrived = newMessages;
+          const arrivedIds = new Set(arrived.map(m => m.id));
+          announce = (gone) => {
+            const messages = arrived.filter(m => !gone.has(m.id));
+            const alerting = alertMessages.filter(m => !(gone.has(m.id) && arrivedIds.has(m.id)));
+            const alertCount = alerting.length;
+            if (send && (!gone.size || messages.length || alertCount)) this.broadcast({
+              type: 'new_messages', accountId: account.id,
+              folder, messages: messages.slice(-5), count: messages.length,
+              alertMessages: alerting.slice(-5), alertCount,
+            }, account.user_id);
+            if (folder === 'INBOX' && alertCount > 0) {
+              notifyNewMail({ userId: account.user_id, accountName: account.name, alertMessages: alerting, alertCount });
+            }
+            return send && messages.length > 0;
+          };
+          if (!heldIds.length) announce(new Set());
           // Pre-warm the body cache for newly arrived messages so clicking one
           // immediately after receipt doesn't require a live IMAP fetch.
           // Only do this for small batches (periodic new mail, not initial bulk sync),
@@ -5814,10 +5836,9 @@ export class ImapManager {
           if (newMessages.length <= 5 && prefetchProfile.prefetchNewBodies !== false) {
             const warmLimit = Math.max(1, Number(prefetchProfile.prefetchNewBodiesLimit) || newMessages.length);
             const msgsToCache = newMessages.slice(-warmLimit);
-            setImmediate(() => {
-              this.prefetchNewMessageBodies(account, msgsToCache)
-                .catch(err => console.warn(`Body prefetch error for ${logAccount(account)}:`, err.message));
-            });
+            checksBefore.push(new Promise(resolve => setImmediate(resolve))
+              .then(() => this.prefetchNewMessageBodies(account, msgsToCache))
+              .catch(err => console.warn(`Body prefetch error for ${logAccount(account)}:`, err.message)));
           }
 
           // Auto-learn senders from new inbound mail (fire-and-forget).
@@ -5835,6 +5856,17 @@ export class ImapManager {
               });
             }
           }
+        }
+
+        // Only now, so that the block list and inbox rules have run: what they moved, deleted or put
+        // in a category must not reach the AI server. Not awaited, the sync goes on. After a sync that
+        // fails before this point the mail appears when its time is up, with its header category.
+        if (heldIds.length) {
+          settleHeldMail(heldIds, { sort: checks.sort, before: checksBefore }).then((inInbox) => {
+            const told = announce?.(new Set(heldIds.filter(id => !inInbox.has(id))));
+            // Mail already read on another device is not announced, but has to be listed too.
+            if (!told && inInbox.size) this.broadcast({ type: 'sync_complete', accountId: account.id }, account.user_id);
+          }).catch(err => console.warn(`New mail of ${logAccount(account)} was not announced:`, err.message));
         }
 
         // Inbox-ingest: hand the newly-arrived INBOX rows to any active ingest plugin so it can

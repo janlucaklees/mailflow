@@ -2295,8 +2295,6 @@
       "apiKey": "API 키(선택 사항)",
       "test": "연결 테스트",
       "testOk": "서버가 {{seconds}}초 후 응답했습니다",
-      "scheduleTime": "야간 실행 시각",
-      "scheduleHelp": "새 메일은 바로 표시됩니다. AI는 매일 밤 이 시각에 한 번 스팸 여부를 확인하고 분류합니다 ({{timeZone}}).",
       "explainTitle": "AI 평가",
       "probability": "스팸 확률"
     }

@@ -47,6 +47,4 @@ export const mailAiApi = {
   getConfig: () => request('GET', '/config', undefined, MAIL_AI),
   saveConfig: (config) => request('PUT', '/config', config, MAIL_AI),
   test: () => request('POST', '/test', undefined, MAIL_AI),
-  getSchedule: () => request('GET', '/schedule', undefined, MAIL_AI),
-  saveSchedule: (schedule) => request('PUT', '/schedule', schedule, MAIL_AI),
 };

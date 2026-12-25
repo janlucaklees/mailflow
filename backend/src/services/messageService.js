@@ -23,6 +23,8 @@ const snoozedElsewhereSql = (accounts) =>
 // #407: a UID-only placeholder row whose envelope has not been fetched yet (see listMessages).
 // Lists and the counts beside them leave it out.
 export const NOT_PLACEHOLDER_SQL = "NOT (m.message_id IS NULL AND (m.subject IS NULL OR m.subject = '(no subject)') AND COALESCE(m.snippet, '') = '')";
+// New mail whose checks are still running (newMailHold.js), left out the same way.
+export const NOT_HELD_SQL = '(m.held_until IS NULL OR m.held_until <= NOW())';
 
 export const LIST_SORTS = ['date', 'from', 'subject'];
 export const LIST_SORT_DIRS = ['asc', 'desc'];
@@ -121,6 +123,7 @@ export async function listMessages({ userId, accountId, folder = 'INBOX', limit 
   // placeholder, never a real message. Applies to both the flat and threaded queries (shared
   // `where`), so pagination and the threaded count stay consistent.
   whereConditions.push(NOT_PLACEHOLDER_SQL);
+  whereConditions.push(NOT_HELD_SQL);
 
   const where = whereConditions.join(' AND ');
 
@@ -246,6 +249,7 @@ export async function listMessages({ userId, accountId, folder = 'INBOX', limit 
         -- is known by its IMAP Draft flag or by its folder (draftMessageSql in mailUtils.js).
         WHERE m.account_id = ANY($${p})
           AND m.is_deleted = false
+          AND ${NOT_HELD_SQL}
           AND m.message_id IS NOT NULL
           AND NOT ${draftMessageSql('m')}
           AND m.thread_key IN (SELECT thread_id FROM paged_threads)

@@ -2295,8 +2295,6 @@
       "apiKey": "API 密钥(可选)",
       "test": "测试连接",
       "testOk": "服务器在 {{seconds}} 秒后响应",
-      "scheduleTime": "每晚运行时间",
-      "scheduleHelp": "新邮件会立即显示。AI 每晚在此时间检查一次垃圾邮件并进行分类（{{timeZone}}）。",
       "explainTitle": "AI 评估",
       "probability": "垃圾邮件概率"
     }

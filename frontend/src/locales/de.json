@@ -2295,8 +2295,6 @@
       "apiKey": "API-Schlüssel (optional)",
       "test": "Verbindung testen",
       "testOk": "Der Server hat nach {{seconds}} s geantwortet",
-      "scheduleTime": "Nächtlicher Lauf um",
-      "scheduleHelp": "Neue E-Mails erscheinen sofort. Die KI prüft sie einmal pro Nacht zu dieser Uhrzeit auf Spam und sortiert sie ein ({{timeZone}}).",
       "explainTitle": "KI-Einschätzung",
       "probability": "Wahrscheinlichkeit für Spam"
     }

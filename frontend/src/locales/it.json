@@ -2295,8 +2295,6 @@
       "apiKey": "Chiave API (facoltativa)",
       "test": "Prova la connessione",
       "testOk": "Il server ha risposto dopo {{seconds}} s",
-      "scheduleTime": "Esecuzione notturna alle",
-      "scheduleHelp": "La nuova posta appare subito. L'IA la controlla per lo spam e la ordina una volta per notte, a quest'ora ({{timeZone}}).",
       "explainTitle": "Valutazione dell'IA",
       "probability": "Probabilità di spam"
     }

@@ -2295,8 +2295,6 @@
       "apiKey": "Clé API (facultative)",
       "test": "Tester la connexion",
       "testOk": "Le serveur a répondu après {{seconds}} s",
-      "scheduleTime": "Passage nocturne à",
-      "scheduleHelp": "Les nouveaux messages apparaissent tout de suite. L'IA les analyse pour le spam et les trie une fois par nuit, à cette heure ({{timeZone}}).",
       "explainTitle": "Évaluation de l'IA",
       "probability": "Probabilité de spam"
     }
