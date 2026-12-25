@@ -25,7 +25,7 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('flat list total under 
         special_use text, total_count integer DEFAULT 0, unread_count integer DEFAULT 0);
       CREATE TEMP TABLE messages (id uuid PRIMARY KEY, account_id uuid, folder text,
         uid bigint, message_id text, in_reply_to text, thread_references text,
-        thread_id text, thread_key text, date timestamptz, is_deleted boolean DEFAULT false, held_until timestamptz,
+        thread_id text, thread_key text, date timestamptz, is_deleted boolean DEFAULT false,
         subject text, from_name text, from_email text, to_addresses jsonb, cc_addresses jsonb,
         reply_to jsonb, snippet text, is_read boolean DEFAULT false, is_starred boolean DEFAULT false,
         has_attachments boolean DEFAULT false, category text, list_unsubscribe text,
@@ -74,25 +74,6 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('flat list total under 
     it(`keeps the folder's counts without a category (${scope} Inbox)`, async () => {
       expect((await list({})).total).toBe(100);
       expect((await list({ unreadOnly: 'true' })).total).toBe(10);
-    });
-
-    it(`leaves out new mail whose checks are still running, until its time is up (${scope} Inbox)`, async () => {
-      const hold = (until) => database.query(`UPDATE messages SET held_until = NOW() + $1::interval WHERE uid = 1`, [until]);
-      for (const threaded of ['false', 'true']) {
-        await hold('1 minute');
-        const page = await list({ category: 'promotions', threaded });
-        expect(page.messages.map(m => Number(m.uid)).sort()).toEqual([2, 3]);
-        expect(page.total).toBe(2);
-        await hold('-1 second');
-        expect((await list({ category: 'promotions', threaded })).messages).toHaveLength(3);
-      }
-    });
-
-    it(`does not lift or count a conversation for a reply that is still held (${scope} Inbox)`, async () => {
-      await database.query("UPDATE messages SET thread_id = '<m0@ext>', thread_key = '<m0@ext>', held_until = NOW() + interval '1 minute' WHERE uid = 100");
-      const { messages } = await list({ threaded: 'true', limit: 200 });
-      expect(messages[0].uid).toBe('99');
-      expect(messages.find(m => m.uid === '1')).toMatchObject({ message_count: 1 });
     });
 
     it(`threaded totals are unchanged (${scope} Inbox)`, async () => {

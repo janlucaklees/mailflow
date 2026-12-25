@@ -55,10 +55,6 @@ function keepHeaders(headers) {
 
 const threshold = (value, fallback) => (typeof value === 'number' ? value : fallback);
 
-// How long a message stays out of the list while it is being moved. Longer than newMailHold.js ever
-// hides one, which is how that tells a message on its way out from one that only waits.
-const MOVE_HOLD_MS = 5 * 60_000;
-
 const round = (n, places = 3) => Math.round(n * 10 ** places) / 10 ** places;
 
 /**
@@ -240,24 +236,16 @@ async function autoMove(row, spamFolder, imap, messageId, { byAi = false } = {})
 
 async function moveIfUnchanged(row, spamFolder, imap, messageId, byAi) {
   // Moves wait for each other. Meanwhile the user or a rule may have moved or judged the message,
-  // or the filter that judged it may have been switched off. Nor does a message vanish once it was
-  // shown: new inbox mail is held back while it is checked (newMailHold.js), and only then may it
-  // go. It stays hidden for the move, or it would appear and be gone. Mail in other folders is
-  // never held back; only the look at its arrival moves that.
+  // or the filter that judged it may have been switched off.
   const current = await query(
-    `UPDATE messages m SET held_until = CASE WHEN old.held_until IS NOT NULL THEN NOW() + $4::int * interval '1 millisecond' END
-     FROM (SELECT id, held_until FROM messages WHERE id = $1 FOR UPDATE) old
-     WHERE m.id = old.id AND m.folder = $2 AND m.uid = $3 AND m.is_deleted = false
+    `SELECT 1 FROM messages m
+     WHERE m.id = $1 AND m.folder = $2 AND m.uid = $3 AND m.is_deleted = false
        AND m.spam_user_override IS NULL AND m.spam_verdict = 'spam' AND NOT m.is_read
-       AND (old.held_until > NOW() OR m.folder <> 'INBOX')
        AND EXISTS (SELECT 1 FROM email_accounts a WHERE a.id = m.account_id
-         AND a.antispam_enabled AND (a.advanced_spam_enabled OR NOT $5::boolean))
-     RETURNING old.held_until AS held_before`,
-    [messageId, row.folder, row.uid, MOVE_HOLD_MS, byAi],
+         AND a.antispam_enabled AND (a.advanced_spam_enabled OR NOT $4::boolean))`,
+    [messageId, row.folder, row.uid, byAi],
   );
   if (!current.rows.length) return false;
-  const heldBefore = current.rows[0].held_before;
-  let moved = false;
   imap._guardMoveUid?.(row.account_id, row.folder, row.uid);
   try {
     const newUid = await imap.moveMessage(
@@ -273,7 +261,7 @@ async function moveIfUnchanged(row, spamFolder, imap, messageId, byAi) {
       );
       notifyMessageRowsDeleted({ id: row.account_id, user_id: row.owner_id }, deletedRows.rows);
       await query(
-        'UPDATE messages SET folder = $1, uid = $2, held_until = NULL WHERE id = $3',
+        'UPDATE messages SET folder = $1, uid = $2 WHERE id = $3',
         [spamFolder, newUid, messageId],
       );
     } else {
@@ -290,13 +278,8 @@ async function moveIfUnchanged(row, spamFolder, imap, messageId, byAi) {
       { type: 'folder_updated', folder: spamFolder, accountId: row.account_id },
       row.owner_id,
     );
-    moved = true;
     return true;
   } finally {
-    if (!moved && heldBefore) {
-      await query('UPDATE messages SET held_until = $2 WHERE id = $1 AND held_until IS NOT NULL', [messageId, heldBefore])
-        .catch(err => console.warn(`Message ${messageId} stays hidden for up to 5 minutes:`, err.message));
-    }
     imap._unguardMoveUid?.(row.account_id, row.folder, row.uid);
   }
 }

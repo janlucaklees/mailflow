@@ -2295,6 +2295,8 @@
       "apiKey": "API key (optional)",
       "test": "Test connection",
       "testOk": "The server answered after {{seconds}} s",
+      "scheduleTime": "Nightly run at",
+      "scheduleHelp": "New mail appears at once. The AI checks it for spam and sorts it once a night, at this time ({{timeZone}}).",
       "explainTitle": "AI assessment",
       "probability": "Probability of spam"
     }

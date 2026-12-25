@@ -59,6 +59,7 @@ globalThis.fetch = async (url, init = {}) => {
   const method = init.method || 'GET';
   CALLS.push({ path, method, body: init.body && JSON.parse(init.body) });
   if (path === '/api/mail-ai/status') return json(status);
+  if (path === '/api/mail-ai/schedule') return json(method === 'PUT' ? JSON.parse(init.body) : { time: '05:00', timeZone: 'UTC' });
   if (path === '/api/mail-ai/config') return json(method === 'PUT' ? JSON.parse(init.body) : { baseUrl: '', model: '', apiKey: '' });
   if (path.startsWith('/api/spam/explain')) return json(explanation);
   throw new Error(`unexpected request ${method} ${path}`);
@@ -97,7 +98,8 @@ describe('AI check in the antispam settings', () => {
   test('a user sees how it is doing, but not the server', async () => {
     await show(false);
     assert.equal(document.querySelector('input[type=password]'), null);
-    assert.ok(!CALLS.some(c => c.path.endsWith('/config')));
+    assert.ok(!CALLS.some(c => c.path.endsWith('/config') || c.path.endsWith('/schedule')));
+    assert.equal(document.querySelector('input[type=time]'), null);
     assert.match(document.body.textContent, /spam\.ai\.noServer/);
   });
 
@@ -108,6 +110,18 @@ describe('AI check in the antispam settings', () => {
     await type(model, 'm');
     await click(button('spam.save'));
     assert.deepEqual(CALLS.find(c => c.method === 'PUT').body, { baseUrl: 'http://ai:1/v1', model: 'm', apiKey: '' });
+  });
+
+  // Saved with the admin's own zone, so five o'clock means five o'clock where they are.
+  test('an admin sets the time of the nightly run', async () => {
+    await show(true);
+    const time = document.querySelector('input[type=time]');
+    assert.equal(time.value, '05:00');
+    assert.match(document.body.textContent, /spam\.ai\.scheduleHelp \{"timeZone":"UTC"\}/);
+    await type(time, '04:30');
+    await click([...document.querySelectorAll('button')].filter(b => b.textContent === 'spam.save').at(-1));
+    const put = CALLS.find(c => c.method === 'PUT' && c.path.endsWith('/schedule'));
+    assert.deepEqual(put.body, { time: '04:30', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
   });
 
   test('says when the server is failing and mail is waiting', async () => {

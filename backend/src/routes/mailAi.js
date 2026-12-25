@@ -6,6 +6,7 @@ import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { query } from '../services/db.js';
 import { askDecisions, getMailAiConfig, getPublicMailAiConfig, saveMailAiConfig } from '../services/mailAi.js';
 import { getMailAiQueueStatus, resumeMailAiQueue } from '../services/mailAiQueue.js';
+import { getMailAiSchedule, saveMailAiSchedule } from '../services/mailAiSchedule.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -32,6 +33,19 @@ router.put('/config', requireAdmin, async (req, res) => {
   }
   resumeMailAiQueue();
   res.json(await getPublicMailAiConfig());
+});
+
+router.get('/schedule', requireAdmin, async (_req, res) => {
+  res.json(await getMailAiSchedule());
+});
+
+router.put('/schedule', requireAdmin, async (req, res) => {
+  try {
+    res.json(await saveMailAiSchedule(req.body || {}));
+  } catch (err) {
+    if (err.name !== 'MailAiScheduleError') throw err;
+    res.status(err.status).json({ error: err.message });
+  }
 });
 
 router.post('/test', requireAdmin, async (_req, res) => {
