@@ -165,9 +165,12 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('mail AI queue in Postg
     await queueDue('one', old);
     await db('UPDATE messages SET is_deleted = true WHERE id = $1', [gone]);
     await db(`UPDATE mail_ai_jobs SET created_at = NOW() - interval '8 days' WHERE message_id = $1`, [old]);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await drainMailAiQueue();
     expect(run).not.toHaveBeenCalled();
     expect(await jobs()).toEqual([]);
+    // Mail that was never checked is not dropped silently.
+    expect(warn).toHaveBeenCalledWith('Mail AI: dropped 1 jobs that waited more than 7 days');
   });
 
   // A server that was off over a weekend sorts what came in meanwhile on its next run.

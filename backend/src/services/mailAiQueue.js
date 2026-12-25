@@ -128,7 +128,8 @@ export async function drainMailAiQueue() {
   if (running || Date.now() < pausedUntil || !(await getMailAiConfig())) return;
   running = true;
   try {
-    await query(`DELETE FROM mail_ai_jobs WHERE created_at < NOW() - $1::int * interval '1 day'`, [EXPIRY_DAYS]);
+    const expired = await query(`DELETE FROM mail_ai_jobs WHERE created_at < NOW() - $1::int * interval '1 day'`, [EXPIRY_DAYS]);
+    if (expired?.rowCount) console.warn(`Mail AI: dropped ${expired.rowCount} jobs that waited more than ${EXPIRY_DAYS} days`);
     for (let job = await nextJob(); job; job = await nextJob()) {
       try {
         await runJob(job);
