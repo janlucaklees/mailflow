@@ -3,8 +3,7 @@ import pg from 'pg';
 
 vi.mock('../services/db.js', () => ({ query: vi.fn() }));
 vi.mock('../middleware/auth.js', () => ({ requireAuth: (req, _res, next) => { req.session = { userId: 'owner' }; next(); } }));
-const imapManager = vi.hoisted(() => ({ markAllReadImap: vi.fn(async () => {}), broadcast: vi.fn() }));
-vi.mock('../index.js', () => ({ imapManager }));
+vi.mock('../index.js', () => ({ imapManager: {} }));
 import express from 'express';
 import { query } from '../services/db.js';
 import { resolveAllTrashPaths } from '../utils/mailUtils.js';
@@ -31,14 +30,13 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('thread route in_trash 
         UNIQUE (account_id, path));
       CREATE TEMP TABLE messages (id uuid PRIMARY KEY, account_id uuid, folder text,
         uid bigint, message_id text, in_reply_to text, thread_references text,
-        thread_id text, thread_key text, date timestamptz, is_deleted boolean DEFAULT false, held_until timestamptz, read_changed_at timestamptz,
+        thread_id text, thread_key text, date timestamptz, is_deleted boolean DEFAULT false,
         subject text, from_name text, from_email text, to_addresses jsonb, cc_addresses jsonb,
         reply_to jsonb, snippet text, is_read boolean DEFAULT false, is_starred boolean DEFAULT false,
         has_attachments boolean DEFAULT false, category text, list_unsubscribe text,
         list_unsubscribe_post text, delivery_addresses jsonb, flags jsonb, unsubscribed_at timestamptz)`);
     query.mockImplementation((sql, values) => database.query(sql, values));
     const app = express();
-    app.use(express.json());
     app.use('/api/mail', mailRoutes);
     await new Promise(resolve => { server = app.listen(0, resolve); });
     base = `http://127.0.0.1:${server.address().port}`;
@@ -126,29 +124,5 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('thread route in_trash 
       const expunged = (await resolveAllTrashPaths(message.account_id, mappings)).has(message.folder);
       expect(message.in_trash, `${labels[message.account_id]} ${message.folder}`).toBe(expunged);
     }
-  });
-
-  // Deleting a conversation deletes what this route returned for it, and Mark all read writes \Seen
-  // up to the highest uid it covered. Neither may reach new mail nobody has been shown yet.
-  it('keeps new mail that is still held back out of a conversation and of Mark all read', async () => {
-    const [accountId] = await account('new', [{ path: 'INBOX' }]);
-    const [held, known] = [id(), id()];
-    await database.query(
-      `INSERT INTO messages(id,account_id,folder,uid,message_id,thread_id,thread_key,date,held_until)
-       VALUES ($1,$3,'INBOX',9001,'<held@ext>','<root@ext>','<root@ext>',NOW(),NOW() + interval '1 minute'),
-              ($2,$3,'INBOX',9000,'<expired@ext>','<root@ext>','<root@ext>',NOW(),NOW() - interval '1 second')`,
-      [held, known, accountId]);
-    const response = await fetch(`${base}/api/mail/thread?id=${encodeURIComponent('<root@ext>')}`);
-    const ids = (await response.json()).messages.map(m => m.id);
-    expect(ids).toHaveLength(2);
-    expect(ids).not.toContain(held);
-
-    const marked = await fetch(`${base}/api/mail/mark-all-read`, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ accountId, folder: 'INBOX' }),
-    });
-    expect(marked.status).toBe(200);
-    const { rows } = await database.query('SELECT id FROM messages WHERE NOT is_read');
-    expect(rows).toEqual([{ id: held }]);
-    expect(imapManager.markAllReadImap).toHaveBeenCalledWith(expect.anything(), 'INBOX', { uidCeiling: 9000 });
   });
 });

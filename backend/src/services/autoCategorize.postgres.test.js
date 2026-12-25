@@ -9,8 +9,7 @@ const boundary = vi.hoisted(() => ({ pool: null }));
 vi.mock('./db.js', () => ({ query: (text, params) => boundary.pool.query(text, params) }));
 
 const { drainMailAiQueue, resumeMailAiQueue, startMailAiQueue, stopMailAiQueue } = await import('./mailAiQueue.js');
-const { newMailChecks, settleHeldMail } = await import('./newMailHold.js');
-const { NOT_HELD_SQL } = await import('./messageService.js');
+const { queueAutoCategory, wantsAutoCategory } = await import('./autoCategorize.js');
 
 const migration = name => readFileSync(new URL(`../../migrations/${name}`, import.meta.url), 'utf8');
 
@@ -19,7 +18,7 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('AI categorization in P
   const user = randomUUID();
   const account = randomUUID();
   const otherAccount = randomUUID();
-  const imapManager = { prefetchNewMessageBodies: vi.fn() };
+  const imapManager = { prefetchNewMessageBodies: vi.fn(), broadcast: vi.fn() };
   const fetchMock = vi.fn();
   let admin;
   const db = (sql, params) => boundary.pool.query(sql, params);
@@ -29,27 +28,22 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('AI categorization in P
     db('UPDATE email_accounts SET ai_categorization_enabled = (id = ANY($1::uuid[]))', [ids]),
     db('UPDATE users SET ai_enabled = $1', [aiEnabled]),
   ]);
-  const holdMessage = (id) => db(`UPDATE messages SET held_until = NOW() + interval '1 minute' WHERE id = $1`, [id]);
-  const listed = async (id) => (await db(`SELECT 1 FROM messages m WHERE id = $1 AND ${NOT_HELD_SQL}`, [id])).rows.length === 1;
   const insert = async (accountId = account) => {
     const id = randomUUID();
     await db(`INSERT INTO messages (id, account_id, uid, folder, subject, from_email, body_text, category)
       VALUES ($1, $2, 7, 'INBOX', 'Winter sale', 'news@shop.example', 'Now 50% off', 'newsletter')`, [id, accountId]);
     return id;
   };
-  // What a sync does with one new message, with the queue run by hand until the mail is shown.
-  const arrive = async (accountId = account, options = {}) => {
+  // What a sync does with one new inbox message.
+  const arrive = async (accountId = account) => {
     const id = await insert(accountId);
-    const checks = await newMailChecks({ id: accountId, antispam_enabled: false });
-    if (checks.hold) await holdMessage(id);
-    const hidden = !(await listed(id));
-    let shown = !checks.hold;
-    const settled = checks.hold ? settleHeldMail([id], { sort: checks.sort, ...options }).finally(() => { shown = true; }) : null;
-    while (!shown) {
-      await drainMailAiQueue();
-      await new Promise(resolve => setTimeout(resolve, 20));
-    }
-    return { id, hidden, inInbox: settled && await settled };
+    if (await wantsAutoCategory(accountId)) await queueAutoCategory(id);
+    return id;
+  };
+  // The nightly run has come.
+  const night = async () => {
+    await db(`UPDATE mail_ai_jobs SET next_at = NOW() - interval '1 second'`);
+    await drainMailAiQueue();
   };
 
   beforeAll(async () => {
@@ -90,63 +84,37 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('AI categorization in P
       JSON.stringify({ answers: { category: { probabilities: { primary: 0.1, newsletter: 0.2, promotion: 0.5, automated: 0.1, social: 0.1 } } } }), { status: 200 }));
   });
 
-  it('shows a new message only once it is sorted', async () => {
-    let listedMeanwhile;
-    const answer = fetchMock.getMockImplementation();
-    fetchMock.mockImplementation(async () => {
-      listedMeanwhile = (await db(`SELECT 1 FROM messages m WHERE ${NOT_HELD_SQL}`)).rows.length;
-      return answer();
-    });
-    const { id, hidden, inInbox } = await arrive();
-    expect([hidden, listedMeanwhile]).toEqual([true, 0]);
-    expect(await stored(id)).toEqual({ category: 'promotion', category_source: 'ai' });
-    expect(await listed(id)).toBe(true);
-    expect(inInbox).toEqual(new Set([id]));
-    expect(await jobs()).toBe(0);
-  });
-
-  it('shows it after the time limit, and a late answer no longer moves it', async () => {
-    let reply;
-    fetchMock.mockImplementation(() => new Promise(resolve => { reply = resolve; }));
-    const id = await insert();
-    await holdMessage(id);
-    const settled = settleHeldMail([id], { sort: true, holdMs: 200 });
-    await vi.waitFor(async () => expect(await jobs()).toBe(1));
-    const drained = drainMailAiQueue();
-    await settled;
-    expect(await listed(id)).toBe(true);
-    reply(new Response(JSON.stringify({ answers: { category: { probabilities: { primary: 0.1, newsletter: 0.2, promotion: 0.5, automated: 0.1, social: 0.1 } } } }), { status: 200 }));
-    await drained;
+  it('leaves a new message as it is during the day, and sorts it on the nightly run', async () => {
+    const id = await arrive();
+    await drainMailAiQueue();
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(await stored(id)).toEqual({ category: 'newsletter', category_source: null });
+    expect(await jobs()).toBe(1);
+
+    await night();
+    expect(await stored(id)).toEqual({ category: 'promotion', category_source: 'ai' });
     expect(await jobs()).toBe(0);
+    expect(imapManager.broadcast).toHaveBeenCalledWith({ type: 'folder_updated', folder: 'INBOX', accountId: account }, user);
   });
 
-  it('comes back by itself when nothing ever settles it', async () => {
-    const id = await insert();
-    await holdMessage(id);
-    expect(await listed(id)).toBe(false);
-    await db(`UPDATE messages SET held_until = held_until - interval '1 minute'`);
-    expect(await listed(id)).toBe(true);
-  });
-
-  it('shows it at once when the AI server is down, and holds nothing while the queue is paused', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    fetchMock.mockRejectedValue(new Error('refused'));
-    const started = Date.now();
-    const first = await arrive();
-    expect(Date.now() - started).toBeLessThan(5000);
-    expect((await stored(first.id)).category).toBe('newsletter');
-    expect((await arrive()).hidden).toBe(false);
+  it('sorts only the mail of accounts that have it on', async () => {
+    await arrive();
+    const other = await arrive(otherAccount);
+    await night();
+    expect((await stored(other)).category_source).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('waits for the spam check first, and reports a message it moved as gone', async () => {
-    const id = await insert();
-    await holdMessage(id);
-    const before = [new Promise(resolve => setTimeout(resolve, 50)).then(() => db(`UPDATE messages SET folder = 'Junk' WHERE id = $1`, [id]))];
-    const settled = settleHeldMail([id], { before });
-    expect(await settled).toEqual(new Set());
-    expect(await listed(id)).toBe(true);
+  // Hours pass until the night: what the user or a rule did meanwhile is not sent to the AI server.
+  it('sends nothing for mail moved, deleted or sorted by hand during the day', async () => {
+    const [moved, deleted, picked] = [await arrive(), await arrive(), await arrive()];
+    await db(`UPDATE messages SET folder = 'Archive' WHERE id = $1`, [moved]);
+    await db('UPDATE messages SET is_deleted = true WHERE id = $1', [deleted]);
+    await db(`UPDATE messages SET category = 'primary', category_source = 'user' WHERE id = $1`, [picked]);
+    await night();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await stored(picked)).toEqual({ category: 'primary', category_source: 'user' });
+    expect(await jobs()).toBe(0);
   });
 
   it('keeps the category the user picks while the model is thinking', async () => {
@@ -155,28 +123,32 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('AI categorization in P
       await db(`UPDATE messages SET category = 'primary', category_source = 'user'`);
       return answer();
     });
-    const { id } = await arrive();
+    const id = await arrive();
+    await night();
     expect(await stored(id)).toEqual({ category: 'primary', category_source: 'user' });
   });
 
-  it('sorts only the mail of accounts that have it on', async () => {
-    expect((await arrive()).hidden).toBe(true);
-    const other = await arrive(otherAccount);
-    expect(other.hidden).toBe(false);
-    expect((await stored(other.id)).category_source).toBeNull();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
+  it('keeps the mail and its header category while the AI server is down, and sorts it once it is back', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const answer = fetchMock.getMockImplementation();
+    fetchMock.mockRejectedValue(new Error('refused'));
+    const id = await arrive();
+    await night();
+    expect(await stored(id)).toEqual({ category: 'newsletter', category_source: null });
+    expect(await jobs()).toBe(1);
 
-  it('holds mail for the spam filter alone too, without asking for a category', async () => {
-    expect(await newMailChecks({ id: otherAccount, antispam_enabled: true })).toEqual({ hold: true, sort: false });
+    fetchMock.mockImplementation(answer);
+    resumeMailAiQueue();
+    await night();
+    expect(await stored(id)).toEqual({ category: 'promotion', category_source: 'ai' });
   });
 
   it('follows the category setting, for the account or for all', async () => {
     await db('UPDATE email_accounts SET categorization_enabled = false');
     try {
-      expect((await newMailChecks({ id: account })).sort).toBe(false);
+      expect(await wantsAutoCategory(account)).toBe(false);
       await db('UPDATE users SET preferences = $1', [{ categorizationEnabled: true }]);
-      expect((await newMailChecks({ id: account })).sort).toBe(true);
+      expect(await wantsAutoCategory(account)).toBe(true);
     } finally {
       await db('UPDATE email_accounts SET categorization_enabled = true');
       await db('UPDATE users SET preferences = $1', [{}]);
@@ -186,8 +158,16 @@ describe.skipIf(!process.env.MAILFLOW_TEST_DATABASE_URL)('AI categorization in P
   it('sorts nothing for a new account, or for a user whose AI the admin switched off', async () => {
     const added = randomUUID();
     await db('INSERT INTO email_accounts (id, user_id) VALUES ($1, $2)', [added, user]);
-    expect((await newMailChecks({ id: added })).sort).toBe(false);
+    expect(await wantsAutoCategory(added)).toBe(false);
     await switchOn([account], false);
-    expect((await newMailChecks({ id: account })).sort).toBe(false);
+    expect(await wantsAutoCategory(account)).toBe(false);
+  });
+
+  it('changes nothing when switched off before the night', async () => {
+    const id = await arrive();
+    await switchOn([]);
+    await night();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect((await stored(id)).category_source).toBeNull();
   });
 });

@@ -1,4 +1,4 @@
-// Background AI work on received mail, one message at a time.
+// Background AI work on received mail, one message at a time, on the nightly run (mailAiSchedule.js).
 //
 // A task registers under a name and says what to do with one message. Jobs are rows in
 // mail_ai_jobs, at most one per message and task. The queue sees to the rest: the body is there
@@ -14,16 +14,16 @@
 
 import { query } from './db.js';
 import { getMailAiConfig } from './mailAi.js';
+import { getMailAiSchedule, nextRunAt } from './mailAiSchedule.js';
 
 const IDLE_MS = 30_000;
-// Leaves the body prefetch that follows an arrival time to finish, so it is not fetched twice.
-export const BODY_GRACE_MS = 10_000;
 export const MAX_ATTEMPTS = 3;
 const RETRY_MS = 5 * 60_000;
 const PAUSE_MIN_MS = 60_000;
 const PAUSE_MAX_MS = 15 * 60_000;
 // Mail that waited this long has long been read; working through it would only make new mail wait.
-const EXPIRY_DAYS = 3;
+// Long enough that a server that was down over a weekend still sorts what came in meanwhile.
+const EXPIRY_DAYS = 7;
 
 const tasks = new Map();
 let imapManager = null;
@@ -39,36 +39,22 @@ export function registerMailAiTask(name, run) {
   tasks.set(name, run);
 }
 
-/** Queue one task for one message. Does nothing without an AI server, or if it is queued already. */
-export async function enqueueMailAiJob(task, messageId, { delayMs = BODY_GRACE_MS } = {}) {
+/**
+ * Queue one task for one message, for the next nightly run. Does nothing without an AI server, or
+ * if it is queued already.
+ */
+export async function enqueueMailAiJob(task, messageId) {
   if (!tasks.has(task)) throw new Error(`Unknown mail AI task: ${task}`);
   if (!(await getMailAiConfig())) return false;
+  const runAt = nextRunAt(await getMailAiSchedule());
   const { rowCount } = await query(
     `INSERT INTO mail_ai_jobs (message_id, task, next_at)
-     VALUES ($1, $2, NOW() + $3::int * interval '1 millisecond')
+     VALUES ($1, $2, $3)
      ON CONFLICT (message_id, task) DO NOTHING`,
-    [messageId, task, delayMs],
+    [messageId, task, runAt],
   );
-  if (rowCount > 0) schedule(delayMs + 100);
+  if (rowCount > 0) schedule(runAt.getTime() - Date.now() + 100);
   return rowCount > 0;
-}
-
-/** Make the first attempts for these messages due now: somebody is waiting for them. */
-export async function hurryMailAiJobs(messageIds) {
-  await query('UPDATE mail_ai_jobs SET next_at = NOW() WHERE message_id = ANY($1::uuid[]) AND attempts = 0', [messageIds]);
-  schedule(0);
-}
-
-/** Whether a first attempt for one of these messages is still to come. Not while the queue is paused. */
-export async function hasOpenMailAiJobs(messageIds) {
-  if (Date.now() < pausedUntil) return false;
-  const { rows } = await query(
-    'SELECT 1 FROM mail_ai_jobs WHERE message_id = ANY($1::uuid[]) AND attempts = 0 LIMIT 1', [messageIds]);
-  return rows.length > 0;
-}
-
-export async function cancelMailAiJobs(task, messageIds) {
-  await query('DELETE FROM mail_ai_jobs WHERE task = $1 AND message_id = ANY($2::uuid[])', [task, messageIds]);
 }
 
 export async function getMailAiQueueStatus() {
